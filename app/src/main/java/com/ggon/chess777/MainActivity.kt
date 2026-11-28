@@ -1,6 +1,10 @@
 package com.ggon.chess777
 
 import android.app.Activity
+import android.animation.ValueAnimator
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.app.AlertDialog
 import android.os.Bundle
 import android.graphics.Canvas
 import android.graphics.Color
@@ -9,6 +13,8 @@ import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.SeekBar
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.min
@@ -21,6 +27,11 @@ class MainActivity : Activity() {
 
   private lateinit var status: TextView
   private lateinit var boardView: ChessBoardView
+  private val preferences by lazy { getSharedPreferences("chess_settings", MODE_PRIVATE) }
+  private var soundEnabled = true
+  private var animationEnabled = true
+  private var animationSpeed = 220
+  private var toneGenerator: ToneGenerator? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -38,6 +49,11 @@ class MainActivity : Activity() {
       showStartupError("Android запретил загрузку нативного движка.\n\nПодробности: ${error.message}")
       return
     }
+
+    soundEnabled = preferences.getBoolean("sound", true)
+    animationEnabled = preferences.getBoolean("animation", true)
+    animationSpeed = preferences.getInt("animation_speed", 220)
+    toneGenerator = try { ToneGenerator(AudioManager.STREAM_MUSIC, 55) } catch (_: RuntimeException) { null }
 
     try {
       nativeNewGame()
@@ -159,6 +175,32 @@ class MainActivity : Activity() {
     }
   }
 
+  private fun playSound(capture: Boolean) {
+    if (!soundEnabled) return
+    try {
+      toneGenerator?.startTone(if (capture) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_BEEP, if (capture) 110 else 65)
+    } catch (_: RuntimeException) { }
+  }
+
+  private fun showSettings() {
+    val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(8), dp(22), dp(4)) }
+    val soundCheck = CheckBox(this).apply { text = "Звуки ходов"; isChecked = soundEnabled }
+    val animationCheck = CheckBox(this).apply { text = "Анимация перемещения фигур"; isChecked = animationEnabled }
+    val speedLabel = TextView(this).apply { text = "Скорость анимации"; textSize = 15f; setPadding(0, dp(12), 0, 0) }
+    val speedBar = SeekBar(this).apply { max = 400; progress = (animationSpeed - 100).coerceIn(0, 400) }
+    content.addView(soundCheck); content.addView(animationCheck); content.addView(speedLabel); content.addView(speedBar)
+    AlertDialog.Builder(this).setTitle("Настройки").setView(content).setNegativeButton("Отмена", null)
+      .setPositiveButton("Сохранить") { _, _ ->
+        soundEnabled = soundCheck.isChecked
+        animationEnabled = animationCheck.isChecked
+        animationSpeed = speedBar.progress + 100
+        preferences.edit().putBoolean("sound", soundEnabled).putBoolean("animation", animationEnabled).putInt("animation_speed", animationSpeed).apply()
+        boardView.animationsEnabled = animationEnabled
+        boardView.animationDuration = animationSpeed.toLong()
+      }.show()
+  }
+
+  override fun onDestroy() { toneGenerator?.release(); toneGenerator = null; super.onDestroy() }
   private fun refreshPosition() {
     boardView.updateFen(nativeGetFen())
   }
