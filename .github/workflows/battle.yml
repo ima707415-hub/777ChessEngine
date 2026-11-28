@@ -78,6 +78,9 @@ jobs:
           # during cross-compilation; use the standard Android libc functions.
           sed -i 's/^#define malloc rpl_malloc/#undef malloc/' src/config.h
           sed -i 's/^#define realloc rpl_realloc/#undef realloc/' src/config.h
+          # Android's bionic libc does not provide pthread_cancel. The app
+          # terminates this isolated GNU Chess process after sending UCI quit.
+          sed -i -E 's/pthread_cancel\\(([[:space:]]*[[:alnum:]_]+[[:space:]]*)\\);/(void)\\1;/g' src/components.cc
           make -j4
           test -x gnuchess
           cp gnuchess "$GITHUB_WORKSPACE/battle/src/main/jniLibs/arm64-v8a/libgnuchess.so"
