@@ -305,14 +305,18 @@ class MainActivity : Activity() {
       if (animationsEnabled && from in 0..63 && to in 0..63 && previous[from] != '.') {
         movingFrom = from
         movingTo = to
-        movingPiece = previous[from]
+        movingPiece = squares[to]
         squares[to] = '.'
         animationProgress = 0f
         moveAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
           duration = animationDuration
           addUpdateListener { animationProgress = it.animatedValue as Float; invalidate() }
           addListener(object : android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) { movingPiece = '.'; invalidate() }
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+              if (movingPiece != '.' && movingTo in 0..63) squares[movingTo] = movingPiece
+              movingPiece = '.'
+              invalidate()
+            }
           })
           start()
         }
