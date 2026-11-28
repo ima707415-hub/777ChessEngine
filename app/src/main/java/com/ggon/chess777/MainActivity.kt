@@ -403,9 +403,6 @@ class MainActivity : Activity() {
           }
         }
       }
-    }
-
-
       if (animationFrom in 0..63 && animationTo in 0..63 && animationProgress < 1f) {
         val fromX = left + (animationFrom % 8 + 0.5f) * cell
         val fromY = top + (7 - animationFrom / 8 + 0.5f) * cell
@@ -426,6 +423,7 @@ class MainActivity : Activity() {
         val baseline = y - (metrics.ascent + metrics.descent) / 2f
         canvas.drawText(symbol, x, baseline, piecePaint)
       }
+    }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
       if (!isEnabled) return true
