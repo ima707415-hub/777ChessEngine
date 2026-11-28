@@ -105,38 +105,7 @@ jobs:
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 \
             -DCMAKE_CXX_FLAGS="-I$GITHUB_WORKSPACE/arasan/src" \
-            -DSYZYGY_TBS=OFF
-          # Arasan 26.1 leaves two Syzygy option references outside their
-          # SYZYGY_TBS guards. Since tablebases are disabled for this Android
-          # package, guard those protocol references as well.
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("arasan/src/protocol.cpp")
-          lines = p.read_text().splitlines()
-          targets = [
-              'Options::setOption<bool>(value,globals::options.search.syzygy_50_move_rule);',
-              'Options::setOption<int>(value,globals::options.search.syzygy_probe_depth);',
-          ]
-          for target in targets:
-              idx = next(i for i, line in enumerate(lines) if target in line)
-              if lines[idx - 1].strip() != "#ifdef SYZYGY_TBS":
-                  lines.insert(idx, "#ifdef SYZYGY_TBS")
-                  idx += 1
-              if lines[idx + 1].strip() != "#endif":
-                  lines.insert(idx + 1, "#endif")
-          xboard_idx = next(i for i, line in enumerate(lines)
-                            if 'option="SyzygyUse50MoveRule' in line)
-          # The preceding loop guards the value expression; also guard the
-          # first output statement so both lines disappear without Syzygy.
-          if lines[xboard_idx - 1].strip() != "#ifdef SYZYGY_TBS":
-              lines.insert(xboard_idx, "#ifdef SYZYGY_TBS")
-              xboard_idx += 1
-          depth_idx = next(i for i, line in enumerate(lines[xboard_idx:], start=xboard_idx)
-                           if 'globals::options.search.syzygy_probe_depth << " 0 64"' in line)
-          if lines[depth_idx + 1].strip() != "#endif":
-              lines.insert(depth_idx + 1, "#endif")
-          p.write_text("\n".join(lines) + "\n")
-          PY
+            -DSYZYGY_TBS=ON
           cmake --build arasan/build-android --parallel 4
           ARASAN_BIN="$(find arasan/build-android -type f -name 'arasanx*' -perm -111 | head -n 1)"
           test -n "$ARASAN_BIN"
