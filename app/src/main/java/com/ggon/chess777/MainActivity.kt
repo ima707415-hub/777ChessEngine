@@ -299,8 +299,17 @@ class MainActivity : Activity() {
             canvas.drawRect(x + 2f, y + 2f, x + cell - 2f, y + cell - 2f, selectionPaint)
           }
 
+          if (index == animatedSquare) {
+            boardPaint.style = Paint.Style.FILL
+            boardPaint.color = Color.argb(75, 70, 180, 110)
+            canvas.drawRect(x, y, x + cell, y + cell, boardPaint)
+          }
           val piece = squares[index]
           if (piece != '.') {
+            if (index == animatedSquare) {
+              canvas.save()
+              canvas.scale(animatedScale, animatedScale, x + cell / 2f, y + cell / 2f)
+            }
             val symbol = when (piece) {
               'K' -> "♔"; 'Q' -> "♕"; 'R' -> "♖"
               'B' -> "♗"; 'N' -> "♘"; 'P' -> "♙"
@@ -318,6 +327,7 @@ class MainActivity : Activity() {
             piecePaint.style = Paint.Style.FILL
             piecePaint.color = if (piece.isUpperCase()) Color.WHITE else Color.rgb(35, 35, 35)
             canvas.drawText(symbol, x + cell / 2f, baseline, piecePaint)
+            if (index == animatedSquare) canvas.restore()
           }
         }
       }
