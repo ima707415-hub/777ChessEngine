@@ -539,10 +539,26 @@ int negamax(Board& board, int depth, int alpha, int beta, int ply, std::uint64_t
     orderMoves(board, moves, ttMove, ply);
     int bestScore = -INF;
     Move bestMove = moves.front();
+    int searchedMoves = 0;
+    const bool improvingContext = !board.inCheck(board.whiteToMove);
     for (const Move& m : moves) {
         Board next = board;
         next.makeMove(m);
-        int score = -negamax(next, depth - 1, -beta, -alpha, ply + 1, nodes);
+        int score;
+        if (searchedMoves == 0) {
+            score = -negamax(next, depth - 1, -beta, -alpha, ply + 1, nodes);
+        } else {
+            const bool quiet = !isCapture(board, m) && !m.promotion;
+            const int reduction = (depth >= 3 && searchedMoves >= 3 && quiet && improvingContext) ? 1 : 0;
+            score = -negamax(next, depth - 1 - reduction, -alpha - 1, -alpha, ply + 1, nodes);
+            if (reduction && score > alpha) {
+                score = -negamax(next, depth - 1, -alpha - 1, -alpha, ply + 1, nodes);
+            }
+            if (score > alpha && score < beta) {
+                score = -negamax(next, depth - 1, -beta, -alpha, ply + 1, nodes);
+            }
+        }
+        ++searchedMoves;
         if (score > bestScore) { bestScore = score; bestMove = m; }
         if (score > alpha) alpha = score;
         if (alpha >= beta) {
@@ -564,6 +580,18 @@ int negamax(Board& board, int depth, int alpha, int beta, int ply, std::uint64_t
     entry.bound = bestScore <= originalAlpha ? TT_UPPER : (bestScore >= beta ? TT_LOWER : TT_EXACT);
     return bestScore;
 }
+void clearSearchState() {
+    transpositionTable.fill(TTEntry{});
+    for (int ply = 0; ply < MAX_PLY; ++ply) {
+        killers[ply][0] = Move{};
+        killers[ply][1] = Move{};
+    }
+    for (int side = 0; side < 2; ++side)
+        for (int from = 0; from < 64; ++from)
+            for (int to = 0; to < 64; ++to)
+                historyHeuristic[side][from][to] = 0;
+}
+
 Move searchBestMove(Board& board, int maxDepth) {
     auto rootMoves = board.legalMoves();
     if (rootMoves.empty()) return {};
@@ -584,10 +612,20 @@ Move searchBestMove(Board& board, int maxDepth) {
         orderMoves(board, rootMoves, ttMove, 0);
         int alpha = -INF;
         Move iterationBest = best;
+        int searchedMoves = 0;
         for (const Move& m : rootMoves) {
             Board next = board;
             next.makeMove(m);
-            int score = -negamax(next, depth - 1, -INF, -alpha, 1, nodes);
+            int score;
+            if (searchedMoves == 0) {
+                score = -negamax(next, depth - 1, -INF, -alpha, 1, nodes);
+            } else {
+                score = -negamax(next, depth - 1, -alpha - 1, -alpha, 1, nodes);
+                if (score > alpha) {
+                    score = -negamax(next, depth - 1, -INF, -alpha, 1, nodes);
+                }
+            }
+            ++searchedMoves;
             if (score > alpha) {
                 alpha = score;
                 iterationBest = m;
