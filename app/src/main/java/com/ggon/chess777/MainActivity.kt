@@ -382,7 +382,7 @@ class MainActivity : Activity() {
           }
 
           val piece = squares[index]
-          if (piece != '.' && !(animationFrom == index && animationProgress < 1f)) {
+          if (piece != '.' && !(animationTo == index && animationProgress < 1f)) {
             val symbol = when (piece) {
               'K' -> "♔"; 'Q' -> "♕"; 'R' -> "♖"
               'B' -> "♗"; 'N' -> "♘"; 'P' -> "♙"
