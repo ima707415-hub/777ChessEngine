@@ -1,0 +1,110 @@
+name: Build 777 Chess Battle
+
+on:
+  push:
+    branches: [experiment/777-chess-battle]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-battle:
+    name: Build 777 Chess Battle APK (arm64-v8a)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout 777ChessEngine
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Prepare Android NDK
+        run: |
+          echo "$ANDROID_SDK_ROOT/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Fetch official Stockfish 19 source
+        run: |
+          git clone --depth 1 --branch sf_19 https://github.com/official-stockfish/Stockfish.git stockfish
+          git -C stockfish rev-parse HEAD
+
+      - name: Build Stockfish 19 for Android ARM64
+        working-directory: stockfish/src
+        run: |
+          make net
+          make -j4 build ARCH=armv8 COMP=ndk
+          test -x stockfish
+          mkdir -p ../../battle/src/main/jniLibs/arm64-v8a
+          cp stockfish ../../battle/src/main/jniLibs/arm64-v8a/libstockfish.so
+          chmod 755 ../../battle/src/main/jniLibs/arm64-v8a/libstockfish.so
+
+      - name: Build 777ChessEngine UCI binary for Android ARM64
+        run: |
+          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" \
+            -std=c++20 -O3 -DNDEBUG -fPIE -pie -static-libstdc++ \
+            src/main.cpp -o battle/src/main/jniLibs/arm64-v8a/lib777engine.so
+          chmod 755 battle/src/main/jniLibs/arm64-v8a/lib777engine.so
+          file battle/src/main/jniLibs/arm64-v8a/lib777engine.so
+          file battle/src/main/jniLibs/arm64-v8a/libstockfish.so
+
+      - name: Include Stockfish license and notices in APK
+        run: |
+          mkdir -p battle/src/main/assets/third_party/stockfish
+          cp stockfish/Copying.txt battle/src/main/assets/third_party/stockfish/Copying.txt
+          cp stockfish/AUTHORS battle/src/main/assets/third_party/stockfish/AUTHORS
+          cp stockfish/README.md battle/src/main/assets/third_party/stockfish/README.md
+
+      - name: Build experimental APK
+        run: gradle --no-daemon :battle:assembleDebug
+
+      - name: Verify APK contents
+        run: |
+          APK=battle/build/outputs/apk/debug/battle-debug.apk
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/lib777engine.so"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libstockfish.so"
+          unzip -l "$APK" | grep -q "assets/third_party/stockfish/Copying.txt"
+          ls -lh "$APK"
+
+      - name: Prepare corresponding source archive
+        run: |
+          mkdir -p source-bundle/project source-bundle/third_party
+          git archive HEAD | tar -x -C source-bundle/project
+          mkdir -p source-bundle/third_party/Stockfish-19
+          tar --exclude=.git -cf - -C stockfish . | tar -xf - -C source-bundle/third_party/Stockfish-19
+          cp THIRD_PARTY_NOTICES_BATTLE.md source-bundle/THIRD_PARTY_NOTICES_BATTLE.md
+          cp stockfish/Copying.txt source-bundle/third_party/Stockfish-19/Copying.txt
+          cp stockfish/AUTHORS source-bundle/third_party/Stockfish-19/AUTHORS
+          zip -qr 777-Chess-Battle-corresponding-source.zip source-bundle
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: 777-Chess-Battle-APK
+          path: battle/build/outputs/apk/debug/battle-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload corresponding source and Stockfish network
+        uses: actions/upload-artifact@v4
+        with:
+          name: 777-Chess-Battle-source-GPLv3
+          path: 777-Chess-Battle-corresponding-source.zip
+          if-no-files-found: error
+          retention-days: 14
