@@ -21,6 +21,10 @@ class MainActivity : Activity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    if (BuildConfig.DIAGNOSTIC_MODE) {
+      showDiagnostic()
+      return
+    }
 
     try {
       System.loadLibrary("777chess")
@@ -106,3 +110,27 @@ class MainActivity : Activity() {
     fenView.text = nativeGetFen()
   }
 }
+
+  private fun showDiagnostic() {
+    val content = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(28, 36, 28, 28)
+    }
+    content.addView(TextView(this).apply {
+      text = "777ChessEngine — диагностика"
+      textSize = 24f
+      typeface = Typeface.DEFAULT_BOLD
+    })
+    content.addView(TextView(this).apply {
+      text = "Диагностический экран запущен успешно.\n\n" +
+        "Эта сборка намеренно НЕ загружает нативную библиотеку 777chess и НЕ вызывает JNI. " +
+        "Если экран остаётся открытым, базовый запуск Android Activity работает; " +
+        "причину сбоя обычной версии нужно искать в нативной части или её интеграции.\n\n" +
+        "Устройство: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n" +
+        "Android: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\n" +
+        "ABI: ${android.os.Build.SUPPORTED_ABIS.joinToString()}"
+      textSize = 16f
+      setPadding(0, 24, 0, 0)
+    })
+    setContentView(ScrollView(this).apply { addView(content) })
+  }
