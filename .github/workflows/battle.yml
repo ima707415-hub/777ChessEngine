@@ -2,7 +2,7 @@ name: Build 777 Chess Battle
 
 on:
   push:
-    branches: [experiment/777-chess-battle]
+    branches: [experiment/battle-selectable-engines]
   workflow_dispatch:
 
 permissions:
@@ -27,8 +27,11 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install Android NDK
-        run: sdkmanager "ndk;27.2.12479018"
+      - name: Install build dependencies and Android NDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool gettext autopoint texinfo gawk cmake ninja-build
+          sdkmanager "ndk;27.2.12479018"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -39,47 +42,100 @@ jobs:
         run: |
           echo "$ANDROID_SDK_ROOT/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
           echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "TOOLCHAIN=$ANDROID_SDK_ROOT/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_ENV"
 
-      - name: Fetch official Stockfish 19 source
+      - name: Prepare native output directory
+        run: mkdir -p battle/src/main/jniLibs/arm64-v8a battle/src/main/assets/third_party
+
+      - name: Fetch and build official Stockfish 19
         run: |
           git clone --depth 1 --branch sf_19 https://github.com/official-stockfish/Stockfish.git stockfish
           git -C stockfish rev-parse HEAD
-
-      - name: Build Stockfish 19 for Android ARM64
-        working-directory: stockfish/src
-        run: |
+          cd stockfish/src
           make net
           export LDFLAGS="-static -Wno-unused-command-line-argument"
           make -j4 build ARCH=armv8 COMP=ndk
           test -x stockfish
-          mkdir -p ../../battle/src/main/jniLibs/arm64-v8a
-          cp stockfish ../../battle/src/main/jniLibs/arm64-v8a/libstockfish.so
-          chmod 755 ../../battle/src/main/jniLibs/arm64-v8a/libstockfish.so
+          cp stockfish "$GITHUB_WORKSPACE/battle/src/main/jniLibs/arm64-v8a/libstockfish.so"
+          chmod 755 "$GITHUB_WORKSPACE/battle/src/main/jniLibs/arm64-v8a/libstockfish.so"
+
+      - name: Fetch and build GNU Chess 6.3.0
+        run: |
+          curl -L --fail https://ftp.gnu.org/gnu/chess/gnuchess-6.3.0.tar.gz -o gnuchess.tar.gz
+          tar -xzf gnuchess.tar.gz
+          cd gnuchess-6.3.0
+          export CC="$TOOLCHAIN/aarch64-linux-android29-clang"
+          export CXX="$TOOLCHAIN/aarch64-linux-android29-clang++"
+          export AR="$TOOLCHAIN/llvm-ar"
+          export RANLIB="$TOOLCHAIN/llvm-ranlib"
+          export CFLAGS="-O3 -fPIE"
+          export CXXFLAGS="-O3 -fPIE"
+          export LDFLAGS="-pie -static-libstdc++"
+          ./configure --host=aarch64-linux-android --disable-nls --without-readline
+          make -j4
+          test -x gnuchess
+          cp gnuchess "$GITHUB_WORKSPACE/battle/src/main/jniLibs/arm64-v8a/libgnuchess.so"
+          chmod 755 "$GITHUB_WORKSPACE/battle/src/main/jniLibs/arm64-v8a/libgnuchess.so"
+
+      - name: Fetch and build Fruit 2.1
+        run: |
+          git clone --depth 1 https://github.com/Warpten/Fruit-2.1.git fruit
+          make -C fruit/src -j4 CXX="$TOOLCHAIN/aarch64-linux-android29-clang++" \
+            CXXFLAGS="-O3 -fstrict-aliasing -fomit-frame-pointer -fno-exceptions -fno-rtti -fPIE" \
+            LDFLAGS="-lm -pie -static-libstdc++"
+          test -x fruit/src/fruit
+          cp fruit/src/fruit battle/src/main/jniLibs/arm64-v8a/libfruit.so
+          chmod 755 battle/src/main/jniLibs/arm64-v8a/libfruit.so
+
+      - name: Fetch and build Arasan 26.1 for Android ARM64
+        run: |
+          git clone --depth 1 https://github.com/jdart1/arasan-chess.git arasan
+          git -C arasan submodule update --init --recursive
+          cmake -S arasan/src -B arasan/build-android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 \
+            -DSYZYGY_TBS=OFF
+          cmake --build arasan/build-android --parallel 4
+          ARASAN_BIN="$(find arasan/build-android -type f -name 'arasanx*' -perm -111 | head -n 1)"
+          test -n "$ARASAN_BIN"
+          cp "$ARASAN_BIN" battle/src/main/jniLibs/arm64-v8a/libarasan.so
+          chmod 755 battle/src/main/jniLibs/arm64-v8a/libarasan.so
+          NETWORK="$(find arasan -type f -name '*.nnue' -size +1M | head -n 1)"
+          if [ -z "$NETWORK" ]; then
+            echo "Arasan NNUE network was not found in the source checkout."
+            exit 1
+          fi
+          cp "$NETWORK" battle/src/main/assets/third_party/arasan.nnue
+          ls -lh battle/src/main/assets/third_party/arasan.nnue
 
       - name: Build 777ChessEngine UCI binary for Android ARM64
         run: |
-          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" \
+          "$TOOLCHAIN/aarch64-linux-android29-clang++" \
             -std=c++20 -O3 -DNDEBUG -fPIE -pie -static-libstdc++ \
             src/main.cpp -o battle/src/main/jniLibs/arm64-v8a/lib777engine.so
           chmod 755 battle/src/main/jniLibs/arm64-v8a/lib777engine.so
-          file battle/src/main/jniLibs/arm64-v8a/lib777engine.so
-          file battle/src/main/jniLibs/arm64-v8a/libstockfish.so
+          file battle/src/main/jniLibs/arm64-v8a/*
 
-      - name: Include Stockfish license and notices in APK
+      - name: Include third-party license notices
         run: |
-          mkdir -p battle/src/main/assets/third_party/stockfish
+          mkdir -p battle/src/main/assets/third_party/stockfish battle/src/main/assets/third_party/gnuchess battle/src/main/assets/third_party/fruit battle/src/main/assets/third_party/arasan
           cp stockfish/Copying.txt battle/src/main/assets/third_party/stockfish/Copying.txt
           cp stockfish/AUTHORS battle/src/main/assets/third_party/stockfish/AUTHORS
           cp stockfish/README.md battle/src/main/assets/third_party/stockfish/README.md
+          cp gnuchess-6.3.0/COPYING battle/src/main/assets/third_party/gnuchess/COPYING
+          cp fruit/copying.txt battle/src/main/assets/third_party/fruit/COPYING
+          cp arasan/LICENSE battle/src/main/assets/third_party/arasan/LICENSE
 
       - name: Build experimental APK
         run: gradle --no-daemon :battle:assembleDebug
 
-      - name: Verify APK contents
+      - name: Verify APK contains all five executables
         run: |
           APK=battle/build/outputs/apk/debug/battle-debug.apk
-          unzip -l "$APK" | grep -q "lib/arm64-v8a/lib777engine.so"
-          unzip -l "$APK" | grep -q "lib/arm64-v8a/libstockfish.so"
+          for engine in lib777engine.so libstockfish.so libgnuchess.so libfruit.so libarasan.so; do
+            unzip -l "$APK" | grep -q "lib/arm64-v8a/$engine"
+          done
           unzip -l "$APK" | grep -q "assets/third_party/stockfish/Copying.txt"
           ls -lh "$APK"
 
@@ -87,11 +143,12 @@ jobs:
         run: |
           mkdir -p source-bundle/project source-bundle/third_party
           git archive HEAD | tar -x -C source-bundle/project
-          mkdir -p source-bundle/third_party/Stockfish-19
-          tar --exclude=.git -cf - -C stockfish . | tar -xf - -C source-bundle/third_party/Stockfish-19
+          for item in Stockfish-19 GNU-Chess-6.3.0 Fruit-2.1 Arasan-26.1; do mkdir -p "source-bundle/third_party/$item"; done
+          cp -a stockfish/. source-bundle/third_party/Stockfish-19/
+          cp -a gnuchess-6.3.0/. source-bundle/third_party/GNU-Chess-6.3.0/
+          cp -a fruit/. source-bundle/third_party/Fruit-2.1/
+          cp -a arasan/. source-bundle/third_party/Arasan-26.1/
           cp THIRD_PARTY_NOTICES_BATTLE.md source-bundle/THIRD_PARTY_NOTICES_BATTLE.md
-          cp stockfish/Copying.txt source-bundle/third_party/Stockfish-19/Copying.txt
-          cp stockfish/AUTHORS source-bundle/third_party/Stockfish-19/AUTHORS
           zip -qr 777-Chess-Battle-corresponding-source.zip source-bundle
 
       - name: Upload APK
@@ -102,10 +159,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload corresponding source and Stockfish network
+      - name: Upload corresponding sources
         uses: actions/upload-artifact@v4
         with:
-          name: 777-Chess-Battle-source-GPLv3
+          name: 777-Chess-Battle-source-all-engines
           path: 777-Chess-Battle-corresponding-source.zip
           if-no-files-found: error
           retention-days: 14
