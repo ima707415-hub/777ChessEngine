@@ -55,10 +55,10 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build Android APK
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon :app:assembleEngineDebug :app:assembleDiagnosticDebug
       - name: Verify native libraries are packaged in APK
         run: |
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          APK=app/build/outputs/apk/engine/debug/app-engine-debug.apk
           for ABI in arm64-v8a armeabi-v7a x86_64; do
             unzip -l "$APK" | grep -q "lib/$ABI/lib777chess.so" || { echo "Missing lib/$ABI/lib777chess.so in APK"; exit 1; }
           done
@@ -68,7 +68,14 @@ jobs:
         with:
           name: 777ChessEngine-android
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/intermediates/merged_native_libs/debug/mergeDebugNativeLibs/out/lib/
+            app/build/outputs/apk/engine/debug/app-engine-debug.apk
+            app/build/intermediates/merged_native_libs/engineDebug/mergeEngineDebugNativeLibs/out/lib/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload native-free diagnostic APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: 777ChessEngine-android-diagnostic
+          path: app/build/outputs/apk/diagnostic/debug/app-diagnostic-debug.apk
           if-no-files-found: error
           retention-days: 14
