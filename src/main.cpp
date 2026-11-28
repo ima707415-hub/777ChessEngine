@@ -2,6 +2,7 @@
 #include <array>
 #include <cctype>
 #include <cstdlib>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <sstream>
@@ -321,6 +322,7 @@ std::uint64_t positionKey(const Board& b) {
     }
     for (char c : b.castling) key ^= mix64(0x2000ULL + static_cast<unsigned char>(c));
     if (b.ep >= 0) key ^= mix64(0x3000ULL + static_cast<unsigned>(b.ep % 8));
+    key ^= mix64(0x4000ULL + static_cast<unsigned>(std::min(b.halfmove, 100)));
     return key;
 }
 bool sameMove(const Move& a, const Move& b) {
@@ -369,7 +371,16 @@ int evaluatePosition(const Board& b) {
     int phase = 0;
     int pawns[2][8]{};
     int bishops[2]{};
-    int kingSq[2] = {b.kingSquare(true), b.kingSquare(false)};
+    
+    for (char p : b.sq) {
+        switch (std::toupper(static_cast<unsigned char>(p))) {
+            case 'N': case 'B': phase += 1; break;
+            case 'R': phase += 2; break;
+            case 'Q': phase += 4; break;
+            default: break;
+        }
+    }
+    phase = std::min(phase, 24);
     for (int sq = 0; sq < 64; ++sq) {
         char p = b.sq[sq];
         if (p == '.') continue;
@@ -386,16 +397,12 @@ int evaluatePosition(const Board& b) {
             if (file >= 2 && file <= 5) value += 5;
         } else if (type == 'N') {
             value += center * 9;
-            phase += 1;
         } else if (type == 'B') {
             value += center * 5;
             ++bishops[side];
-            phase += 1;
         } else if (type == 'R') {
             if (relativeRank == 6) value += 18;
-            phase += 2;
         } else if (type == 'Q') {
-            phase += 4;
         } else if (type == 'K') {
             // Keep the king sheltered in the opening, centralize it in endings.
             value += phase < 8 ? -center * 5 : center * 8;
