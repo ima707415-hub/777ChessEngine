@@ -87,8 +87,10 @@ class MainActivity : Activity() {
     }
     root.addView(boardView)
 
-    root.addView(Button(this).apply {
+    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    actions.addView(Button(this).apply {
       text = "Новая партия"
+      layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
       setOnClickListener {
         nativeNewGame()
         boardView.clearSelection()
@@ -96,6 +98,12 @@ class MainActivity : Activity() {
         status.text = "Новая партия. Ваш ход — белые."
       }
     })
+    actions.addView(Button(this).apply {
+      text = "Настройки"
+      layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+      setOnClickListener { showSettings() }
+    })
+    root.addView(actions)
 
     setContentView(root)
     refreshPosition()
