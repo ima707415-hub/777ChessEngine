@@ -1,4 +1,5 @@
 package com.ggon.chess777
+
 import android.app.Activity
 import android.os.Bundle
 import android.graphics.Typeface
@@ -7,20 +8,57 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+
 class MainActivity : Activity() {
-  companion object { init { System.loadLibrary("777chess") } }
   private external fun nativeNewGame()
   private external fun nativePlayMove(move: String): Boolean
   private external fun nativeBestMove(depth: Int): String
   private external fun nativeGetFen(): String
+
   private lateinit var status: TextView
   private lateinit var fenView: TextView
   private lateinit var moveInput: EditText
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    nativeNewGame()
-    val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 28, 24, 24) }
-    content.addView(TextView(this).apply { text = "777ChessEngine"; textSize = 26f; typeface = Typeface.DEFAULT_BOLD })
+
+    try {
+      System.loadLibrary("777chess")
+    } catch (error: UnsatisfiedLinkError) {
+      showStartupError("Не удалось загрузить нативный движок 777chess.\n\nПодробности: ${error.message}\n\nПереустановите APK, собранный для архитектуры вашего устройства.")
+      return
+    } catch (error: SecurityException) {
+      showStartupError("Android запретил загрузку нативного движка.\n\nПодробности: ${error.message}")
+      return
+    }
+
+    try {
+      nativeNewGame()
+      showGame()
+    } catch (error: LinkageError) {
+      showStartupError("Ошибка связи приложения с нативным движком.\n\nПодробности: ${error.message}")
+    }
+  }
+
+  private fun showStartupError(message: String) {
+    val text = TextView(this).apply {
+      text = "777ChessEngine\n\n$message"
+      textSize = 17f
+      setPadding(28, 36, 28, 24)
+    }
+    setContentView(ScrollView(this).apply { addView(text) })
+  }
+
+  private fun showGame() {
+    val content = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(24, 28, 24, 24)
+    }
+    content.addView(TextView(this).apply {
+      text = "777ChessEngine"
+      textSize = 26f
+      typeface = Typeface.DEFAULT_BOLD
+    })
     status = TextView(this).apply { textSize = 16f; text = "Новая партия" }
     moveInput = EditText(this).apply { hint = "Ваш ход, например e2e4"; singleLine = true }
     fenView = TextView(this).apply { textSize = 13f }
@@ -30,22 +68,41 @@ class MainActivity : Activity() {
       text = "Сделать мой ход"
       setOnClickListener {
         val move = moveInput.text.toString().trim()
-        if (nativePlayMove(move)) { status.text = "Принят ход: $move"; moveInput.text.clear(); refreshPosition() }
-        else status.text = "Некорректный ход. Формат: e2e4 или e7e8q."
+        if (nativePlayMove(move)) {
+          status.text = "Принят ход: $move"
+          moveInput.text.clear()
+          refreshPosition()
+        } else status.text = "Некорректный ход. Формат: e2e4 или e7e8q."
       }
     })
     content.addView(Button(this).apply {
       text = "Ход движка (глубина 4)"
-      setOnClickListener { val move = nativeBestMove(4); status.text = if (move == "0000") "Нет доступных ходов" else "Ход движка: $move"; refreshPosition() }
+      setOnClickListener {
+        val move = nativeBestMove(4)
+        status.text = if (move == "0000") "Нет доступных ходов" else "Ход движка: $move"
+        refreshPosition()
+      }
     })
     content.addView(Button(this).apply {
       text = "Новая партия"
-      setOnClickListener { nativeNewGame(); status.text = "Новая партия"; moveInput.text.clear(); refreshPosition() }
+      setOnClickListener {
+        nativeNewGame()
+        status.text = "Новая партия"
+        moveInput.text.clear()
+        refreshPosition()
+      }
     })
-    content.addView(TextView(this).apply { text = "Текущая позиция (FEN):"; setPadding(0, 20, 0, 6); typeface = Typeface.DEFAULT_BOLD })
+    content.addView(TextView(this).apply {
+      text = "Текущая позиция (FEN):"
+      setPadding(0, 20, 0, 6)
+      typeface = Typeface.DEFAULT_BOLD
+    })
     content.addView(fenView)
     setContentView(ScrollView(this).apply { addView(content) })
     refreshPosition()
   }
-  private fun refreshPosition() { fenView.text = nativeGetFen() }
+
+  private fun refreshPosition() {
+    fenView.text = nativeGetFen()
+  }
 }
