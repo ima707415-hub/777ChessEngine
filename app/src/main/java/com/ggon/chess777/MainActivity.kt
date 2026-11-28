@@ -9,6 +9,13 @@ import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
+import android.widget.SeekBar
+import android.widget.Switch
+import android.app.AlertDialog
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.animation.ValueAnimator
+import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.min
@@ -21,6 +28,13 @@ class MainActivity : Activity() {
 
   private lateinit var status: TextView
   private lateinit var boardView: ChessBoardView
+  private val preferences by lazy { getSharedPreferences("chess_settings", MODE_PRIVATE) }
+  private var animationDuration: Int
+    get() = preferences.getInt("animation_duration", 280)
+    set(value) { preferences.edit().putInt("animation_duration", value).apply() }
+  private var moveSoundEnabled: Boolean
+    get() = preferences.getBoolean("move_sound", true)
+    set(value) { preferences.edit().putBoolean("move_sound", value).apply() }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -88,6 +102,11 @@ class MainActivity : Activity() {
     root.addView(boardView)
 
     root.addView(Button(this).apply {
+      text = "Настройки"
+      setOnClickListener { showSettings() }
+    })
+
+    root.addView(Button(this).apply {
       text = "Новая партия"
       setOnClickListener {
         nativeNewGame()
@@ -101,8 +120,84 @@ class MainActivity : Activity() {
     refreshPosition()
   }
 
+  private fun showSettings() {
+    val content = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(20), dp(12), dp(20), dp(4))
+    }
+    content.addView(TextView(this).apply {
+      text = "Скорость анимации"
+      textSize = 16f
+    })
+    val speedLabel = TextView(this).apply {
+      text = animationDuration.toString() + " мс"
+      textSize = 14f
+    }
+    content.addView(speedLabel)
+    val speed = SeekBar(this).apply {
+      max = 900
+      progress = animationDuration - 100
+      setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+          speedLabel.text = (progress + 100).toString() + " мс"
+        }
+        override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+        override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+      })
+    }
+    content.addView(speed)
+    val sound = Switch(this).apply {
+      text = "Звук при ходе фигуры"
+      isChecked = moveSoundEnabled
+      setPadding(0, dp(12), 0, dp(4))
+    }
+    content.addView(sound)
+    AlertDialog.Builder(this)
+      .setTitle("Настройки")
+      .setView(content)
+      .setNegativeButton("Отмена", null)
+      .setPositiveButton("Сохранить") { _, _ ->
+        animationDuration = speed.progress + 100
+        moveSoundEnabled = sound.isChecked
+      }
+      .show()
+  }
+
+  private fun pieceAt(fen: String, square: Int): Char {
+    val ranks = fen.substringBefore(' ').split('/')
+    val row = ranks.getOrNull(7 - square / 8) ?: return '.'
+    var file = 0
+    for (c in row) {
+      if (c in '1'..'8') file += c - '0'
+      else {
+        if (file == square % 8) return c
+        file++
+      }
+    }
+    return '.'
+  }
+
+  private fun squareIndex(name: String): Int {
+    if (name.length != 2) return -1
+    val file = name[0] - 'a'
+    val rank = name[1] - '1'
+    return if (file in 0..7 && rank in 0..7) rank * 8 + file else -1
+  }
+
+  private fun animateMove(from: Int, to: Int, piece: Char) {
+    boardView.animatePiece(from, to, piece, animationDuration)
+    if (moveSoundEnabled) {
+      try {
+        val tone = ToneGenerator(AudioManager.STREAM_SYSTEM, 45)
+        tone.startTone(ToneGenerator.TONE_PROP_BEEP, 65)
+        tone.release()
+      } catch (_: RuntimeException) { }
+    }
+  }
+
   private fun playHumanMove(from: Int, to: Int) {
     val fen = nativeGetFen()
+    val movingPiece = pieceAt(fen, from)
     val placement = fen.substringBefore(' ')
     val ranks = placement.split('/')
     val fromRank = from / 8
@@ -133,12 +228,19 @@ class MainActivity : Activity() {
     }
 
     refreshPosition()
+    animateMove(from, to, movingPiece)
     status.text = "Ваш ход: ${move.uppercase()}. Движок думает…"
     boardView.isEnabled = false
 
     try {
+      val beforeReply = nativeGetFen()
       val reply = nativeBestMove(4)
       refreshPosition()
+      if (reply.length >= 4 && reply != "0000") {
+        val replyFrom = squareIndex(reply.substring(0, 2))
+        val replyTo = squareIndex(reply.substring(2, 4))
+        animateMove(replyFrom, replyTo, pieceAt(beforeReply, replyFrom))
+      }
       status.text = if (reply == "0000") {
         "Партия завершена. Нет доступных ходов."
       } else {
@@ -198,6 +300,10 @@ class MainActivity : Activity() {
     private var squares = CharArray(64) { '.' }
     private var whiteToMove = true
     private var selected: Int? = null
+    private var animationFrom = -1
+    private var animationTo = -1
+    private var animationPiece = '.'
+    private var animationProgress = 1f
     var onMoveAttempt: ((Int, Int) -> Unit)? = null
 
     fun updateFen(fen: String) {
@@ -221,6 +327,32 @@ class MainActivity : Activity() {
       whiteToMove = fields.getOrNull(1) != "b"
       selected = null
       invalidate()
+    }
+
+    fun animatePiece(from: Int, to: Int, piece: Char, duration: Int) {
+      if (from !in 0..63 || to !in 0..63 || piece == '.' || duration <= 100) return
+      animationFrom = from
+      animationTo = to
+      animationPiece = piece
+      animationProgress = 0f
+      ValueAnimator.ofFloat(0f, 1f).apply {
+        this.duration = duration.toLong()
+        interpolator = DecelerateInterpolator()
+        addUpdateListener {
+          animationProgress = it.animatedValue as Float
+          invalidate()
+        }
+        addListener(object : android.animation.AnimatorListenerAdapter() {
+          override fun onAnimationEnd(animation: android.animation.Animator) {
+            animationFrom = -1
+            animationTo = -1
+            animationPiece = '.'
+            animationProgress = 1f
+            invalidate()
+          }
+        })
+        start()
+      }
     }
 
     fun clearSelection() {
@@ -250,7 +382,7 @@ class MainActivity : Activity() {
           }
 
           val piece = squares[index]
-          if (piece != '.') {
+          if (piece != '.' && !(animationTo == index && animationProgress < 1f)) {
             val symbol = when (piece) {
               'K' -> "♔"; 'Q' -> "♕"; 'R' -> "♖"
               'B' -> "♗"; 'N' -> "♘"; 'P' -> "♙"
@@ -270,6 +402,26 @@ class MainActivity : Activity() {
             canvas.drawText(symbol, x + cell / 2f, baseline, piecePaint)
           }
         }
+      }
+      if (animationFrom in 0..63 && animationTo in 0..63 && animationProgress < 1f) {
+        val fromX = left + (animationFrom % 8 + 0.5f) * cell
+        val fromY = top + (7 - animationFrom / 8 + 0.5f) * cell
+        val toX = left + (animationTo % 8 + 0.5f) * cell
+        val toY = top + (7 - animationTo / 8 + 0.5f) * cell
+        val x = fromX + (toX - fromX) * animationProgress
+        val y = fromY + (toY - fromY) * animationProgress
+        val symbol = when (animationPiece) {
+          'K' -> "♔"; 'Q' -> "♕"; 'R' -> "♖"; 'B' -> "♗"; 'N' -> "♘"; 'P' -> "♙"
+          'k' -> "♚"; 'q' -> "♛"; 'r' -> "♜"; 'b' -> "♝"; 'n' -> "♞"; 'p' -> "♟"
+          else -> ""
+        }
+        piecePaint.textSize = cell * 0.76f
+        piecePaint.textAlign = Paint.Align.CENTER
+        piecePaint.style = Paint.Style.FILL
+        piecePaint.color = if (animationPiece.isUpperCase()) Color.WHITE else Color.rgb(35, 35, 35)
+        val metrics = piecePaint.fontMetrics
+        val baseline = y - (metrics.ascent + metrics.descent) / 2f
+        canvas.drawText(symbol, x, baseline, piecePaint)
       }
     }
 

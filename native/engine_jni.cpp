@@ -33,7 +33,7 @@ std::string fromJava(JNIEnv* env, jstring value) {
 }
 jstring toJava(JNIEnv* env, const std::string& value) { return env->NewStringUTF(value.c_str()); }
 }
-extern "C" JNIEXPORT void JNICALL Java_com_ggon_chess777_MainActivity_nativeNewGame(JNIEnv*, jobject) { androidBoard.setStart(); }
+extern "C" JNIEXPORT void JNICALL Java_com_ggon_chess777_MainActivity_nativeNewGame(JNIEnv*, jobject) { androidBoard.setStart(); clearSearchState(); }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_ggon_chess777_MainActivity_nativePlayMove(JNIEnv* env, jobject, jstring text) {
   Move move; if (!parseMove(androidBoard, fromJava(env, text), move)) return JNI_FALSE;
   androidBoard.makeMove(move); return JNI_TRUE;
