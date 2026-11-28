@@ -133,3 +133,4 @@ class MainActivity : Activity() {
     })
     setContentView(ScrollView(this).apply { addView(content) })
   }
+}
