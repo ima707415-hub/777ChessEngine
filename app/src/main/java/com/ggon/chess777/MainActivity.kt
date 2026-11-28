@@ -64,7 +64,7 @@ class MainActivity : Activity() {
       typeface = Typeface.DEFAULT_BOLD
     })
     status = TextView(this).apply { textSize = 16f; text = "Новая партия" }
-    moveInput = EditText(this).apply { hint = "Ваш ход, например e2e4"; singleLine = true }
+    moveInput = EditText(this).apply { hint = "Ваш ход, например e2e4"; setSingleLine(true) }
     fenView = TextView(this).apply { textSize = 13f }
     content.addView(status)
     content.addView(moveInput)
@@ -109,7 +109,6 @@ class MainActivity : Activity() {
   private fun refreshPosition() {
     fenView.text = nativeGetFen()
   }
-}
 
   private fun showDiagnostic() {
     val content = LinearLayout(this).apply {
