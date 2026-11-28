@@ -180,7 +180,7 @@ class MainActivity : Activity() {
             val active = if (is777Turn) engine777 else stockfish
             val move = active.bestMove(moves, 5)
 
-            if (move == "0000" || move.length < 4) {
+            if (move == "0000" || move == "(none)" || move.length < 4) {
               if (position.isInCheck(whiteToMove)) {
                 val winnerIs777 = !is777Turn
                 result777 = if (winnerIs777) 1 else -1
@@ -219,7 +219,6 @@ class MainActivity : Activity() {
             .apply()
           appendLog("\n$resultText\n")
           appendLog("Итог партии: 777ChessEngine ${if (result777 > 0) "1" else if (result777 < 0) "0" else "½"} : ${if (result777 < 0) "1" else if (result777 > 0) "0" else "½"} Stockfish\n")
-          showScore()
         } finally {
           engine777.close()
           stockfish.close()
@@ -509,7 +508,7 @@ private class ChessPosition {
   }
 
   private fun positionKey(): String =
-    board.concatToString() + if (whiteToMove) " w " else " b " +
+    board.concatToString() + (if (whiteToMove) " w " else " b ") +
       castling + " " + enPassant
 
   private fun square(text: String): Int =
