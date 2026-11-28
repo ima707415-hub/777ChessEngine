@@ -10,6 +10,9 @@ import android.graphics.Paint
 import android.view.View
 import android.view.Gravity
 import android.widget.Button
+import android.widget.Spinner
+import android.widget.ArrayAdapter
+import android.widget.AdapterView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -23,24 +26,28 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
+  private val opponentNames = listOf("Stockfish 19", "GNU Chess 6.3.0", "Fruit 2.1", "Arasan 26.1")
+  private val opponentFiles = mapOf("Stockfish 19" to "libstockfish.so", "GNU Chess 6.3.0" to "libgnuchess.so", "Fruit 2.1" to "libfruit.so", "Arasan 26.1" to "libarasan.so")
   private lateinit var status: TextView
   private lateinit var scoreView: TextView
   private lateinit var logView: TextView
   private lateinit var boardView: ChessBoardView
   private lateinit var startButton: Button
   private lateinit var stopButton: Button
+  private lateinit var opponentSpinner: Spinner
+  private var selectedOpponent = "Stockfish 19"
   private val stopRequested = AtomicBoolean(false)
   private var matchThread: Thread? = null
   private val prefs by lazy { getSharedPreferences("battle_stats", MODE_PRIVATE) }
 
   private var wins777 = 0
-  private var winsStockfish = 0
+  private var winsOpponent = 0
   private var draws = 0
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     wins777 = prefs.getInt("wins_777", 0)
-    winsStockfish = prefs.getInt("wins_stockfish", 0)
+    winsOpponent = prefs.getInt("wins_stockfish", 0)
     draws = prefs.getInt("draws", 0)
     buildUi()
     showScore()
@@ -59,7 +66,7 @@ class MainActivity : Activity() {
       setTextColor(Color.rgb(35, 38, 42))
     })
     root.addView(TextView(this).apply {
-      text = "Автоматический матч: 777ChessEngine против Stockfish 19"
+      text = "Выбери соперника для 777ChessEngine. Сыграем две партии, меняя цвета."
       textSize = 15f
       setTextColor(Color.rgb(65, 68, 72))
       setPadding(0, dp(7), 0, dp(12))
@@ -73,6 +80,15 @@ class MainActivity : Activity() {
       setBackgroundColor(Color.rgb(232, 225, 211))
     }
     root.addView(scoreView)
+
+    root.addView(TextView(this).apply { text = "СОПЕРНИК"; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(65, 68, 72)) })
+    opponentSpinner = Spinner(this)
+    opponentSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, opponentNames)
+    opponentSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+      override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { selectedOpponent = opponentNames[position]; showScore() }
+      override fun onNothingSelected(parent: AdapterView<*>?) {}
+    }
+    root.addView(opponentSpinner)
 
     boardView = ChessBoardView(this)
     boardView.setPosition(ChessPosition().snapshot(), null)
@@ -137,6 +153,8 @@ class MainActivity : Activity() {
   private fun startMatch() {
     if (matchThread?.isAlive == true) return
     stopRequested.set(false)
+    selectedOpponent = opponentSpinner.selectedItem?.toString() ?: "Stockfish 19"
+    opponentSpinner.isEnabled = false
     startButton.isEnabled = false
     stopButton.isEnabled = true
     logView.text = ""
@@ -155,7 +173,9 @@ class MainActivity : Activity() {
 
   private fun runMatch() {
     var series777 = 0
-    var seriesStockfish = 0
+    var seriesOpponent = 0
+    val opponentName = selectedOpponent
+    val opponentFile = opponentFiles[opponentName] ?: "libstockfish.so"
     var seriesDraws = 0
     var completed = 0
     var errorMessage: String? = null
@@ -164,12 +184,12 @@ class MainActivity : Activity() {
       for (gameIndex in 0 until 2) {
         if (stopRequested.get()) break
         val whiteIs777 = gameIndex == 0
-        val whiteName = if (whiteIs777) "777ChessEngine" else "Stockfish 19"
-        val blackName = if (whiteIs777) "Stockfish 19" else "777ChessEngine"
+        val whiteName = if (whiteIs777) "777ChessEngine" else opponentName
+        val blackName = if (whiteIs777) opponentName else "777ChessEngine"
         appendLog("\nПАРТИЯ ${gameIndex + 1}/2 — белые: $whiteName; чёрные: $blackName\n")
 
         val engine777 = UciEngine(this, "lib777engine.so", stopRequested)
-        val stockfish = UciEngine(this, "libstockfish.so", stopRequested)
+        val stockfish = UciEngine(this, opponentFile, stopRequested)
         try {
           engine777.start()
           stockfish.start()
@@ -193,7 +213,7 @@ class MainActivity : Activity() {
               if (position.isInCheck(whiteToMove)) {
                 val winnerIs777 = !is777Turn
                 result777 = if (winnerIs777) 1 else -1
-                resultText = if (winnerIs777) "Мат! Победа 777ChessEngine" else "Мат! Победа Stockfish 19"
+                resultText = if (winnerIs777) "Мат! Победа 777ChessEngine" else "Мат! Победа $opponentName"
               } else {
                 resultText = "Пат — ничья"
               }
@@ -219,16 +239,16 @@ class MainActivity : Activity() {
           completed++
           when {
             result777 > 0 -> { series777++; wins777++ }
-            result777 < 0 -> { seriesStockfish++; winsStockfish++ }
+            result777 < 0 -> { seriesOpponent++; winsOpponent++ }
             else -> { seriesDraws++; draws++ }
           }
           prefs.edit()
             .putInt("wins_777", wins777)
-            .putInt("wins_stockfish", winsStockfish)
+            .putInt("wins_stockfish", winsOpponent)
             .putInt("draws", draws)
             .apply()
           appendLog("\n$resultText\n")
-          appendLog("Итог партии: 777ChessEngine ${if (result777 > 0) "1" else if (result777 < 0) "0" else "½"} : ${if (result777 < 0) "1" else if (result777 > 0) "0" else "½"} Stockfish\n")
+          appendLog("Итог партии: 777ChessEngine ${if (result777 > 0) "1" else if (result777 < 0) "0" else "½"} : ${if (result777 < 0) "1" else if (result777 > 0) "0" else "½"} $opponentName\n")
         } finally {
           engine777.close()
           stockfish.close()
@@ -240,11 +260,12 @@ class MainActivity : Activity() {
 
     runOnUiThread {
       startButton.isEnabled = true
+      opponentSpinner.isEnabled = true
       stopButton.isEnabled = false
       status.text = when {
         errorMessage != null -> "Ошибка запуска или работы движка: $errorMessage"
         stopRequested.get() -> "Матч остановлен. Завершено партий: $completed."
-        else -> "Матч завершён: 777ChessEngine $series777 — $seriesDraws — $seriesStockfish Stockfish."
+        else -> "Матч завершён: 777ChessEngine $series777 — $seriesDraws — $seriesOpponent $opponentName."
       }
       showScore()
     }
@@ -266,7 +287,7 @@ class MainActivity : Activity() {
 
   private fun showScore() {
     if (!::scoreView.isInitialized) return
-    scoreView.text = "Общий счёт\n777ChessEngine: $wins777 побед · ничьих: $draws · Stockfish 19: $winsStockfish побед"
+    scoreView.text = "Общий счёт против $selectedOpponent\n777ChessEngine: $wins777 побед · ничьих: $draws · $selectedOpponent: $winsOpponent побед"
   }
 
   private fun showLicenses() {
