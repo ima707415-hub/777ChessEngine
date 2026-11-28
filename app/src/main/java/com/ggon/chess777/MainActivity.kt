@@ -101,6 +101,8 @@ class MainActivity : Activity() {
       minimumHeight = dp(280)
       onMoveAttempt = { from, to -> playHumanMove(from, to) }
     }
+    boardView.animationsEnabled = animationEnabled
+    boardView.animationDuration = animationSpeed.toLong()
     root.addView(boardView)
 
     val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -344,17 +346,8 @@ class MainActivity : Activity() {
             canvas.drawRect(x + 2f, y + 2f, x + cell - 2f, y + cell - 2f, selectionPaint)
           }
 
-          if (index == animatedSquare) {
-            boardPaint.style = Paint.Style.FILL
-            boardPaint.color = Color.argb(75, 70, 180, 110)
-            canvas.drawRect(x, y, x + cell, y + cell, boardPaint)
-          }
           val piece = squares[index]
           if (piece != '.') {
-            if (index == animatedSquare) {
-              canvas.save()
-              canvas.scale(animatedScale, animatedScale, x + cell / 2f, y + cell / 2f)
-            }
             val symbol = when (piece) {
               'K' -> "♔"; 'Q' -> "♕"; 'R' -> "♖"
               'B' -> "♗"; 'N' -> "♘"; 'P' -> "♙"
@@ -372,10 +365,35 @@ class MainActivity : Activity() {
             piecePaint.style = Paint.Style.FILL
             piecePaint.color = if (piece.isUpperCase()) Color.WHITE else Color.rgb(35, 35, 35)
             canvas.drawText(symbol, x + cell / 2f, baseline, piecePaint)
-            if (index == animatedSquare) canvas.restore()
           }
         }
       }
+      if (movingPiece != '.' && movingFrom >= 0 && movingTo >= 0) {
+        val fromFile = movingFrom % 8
+        val fromRank = movingFrom / 8
+        val toFile = movingTo % 8
+        val toRank = movingTo / 8
+        val centerX = left + (fromFile + (toFile - fromFile) * animationProgress + 0.5f) * cell
+        val centerY = top + (7f - (fromRank + (toRank - fromRank) * animationProgress) + 0.5f) * cell
+        drawPiece(canvas, movingPiece, centerX, centerY, cell)
+      }
+    }
+
+    private fun drawPiece(canvas: Canvas, piece: Char, centerX: Float, centerY: Float, cell: Float) {
+      val symbol = when (piece) {
+        'K' -> "♔"; 'Q' -> "♕"; 'R' -> "♖"; 'B' -> "♗"; 'N' -> "♘"; 'P' -> "♙"
+        'k' -> "♚"; 'q' -> "♛"; 'r' -> "♜"; 'b' -> "♝"; 'n' -> "♞"; 'p' -> "♟"
+        else -> return
+      }
+      piecePaint.textSize = cell * 0.76f
+      piecePaint.style = Paint.Style.STROKE
+      piecePaint.strokeWidth = cell * 0.025f
+      piecePaint.color = if (piece.isUpperCase()) Color.rgb(55, 48, 40) else Color.WHITE
+      val baseline = centerY - (piecePaint.fontMetrics.ascent + piecePaint.fontMetrics.descent) / 2f
+      canvas.drawText(symbol, centerX, baseline, piecePaint)
+      piecePaint.style = Paint.Style.FILL
+      piecePaint.color = if (piece.isUpperCase()) Color.WHITE else Color.rgb(35, 35, 35)
+      canvas.drawText(symbol, centerX, baseline, piecePaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
