@@ -2,16 +2,13 @@
 
 ## Stockfish 19
 
-777 Chess Battle is an experimental Android application that bundles Stockfish 19 as a separate UCI engine process for local engine-vs-engine testing.
+777 Chess Battle bundles the official Stockfish 19 UCI chess engine as a separate executable process.
 
 - Project: https://github.com/official-stockfish/Stockfish
-- Version: Stockfish 19
-- Release tag: `sf_19`
+- Source tag: `sf_19`
 - License: GNU General Public License, version 3 (GPL-3.0)
-- License text and author notices: included with the Stockfish source distribution.
+- The complete license, AUTHORS file, exact Stockfish source tree, and NNUE network used for the build are included in the APK/source archive artifacts.
 
-The Stockfish source corresponding to the bundled binary must be supplied with every APK distribution. The build workflow will archive the exact `sf_19` source tree, including the NNUE network used for the build, and publish it alongside the APK. Any local changes to Stockfish, if introduced, must be included in that source archive and identified here.
+Stockfish communicates with 777ChessEngine through the standard UCI text protocol. The 777ChessEngine project is separately identified and retains its MIT license for its own source files. This notice does not replace the full GPL-3.0 text or the corresponding-source archive.
 
-Stockfish is a separate engine process communicating with 777ChessEngine through UCI. The 777ChessEngine source remains separately identified; distribution of this combined experimental application must comply with GPL-3.0 requirements for the combined work.
-
-This notice is not a substitute for the full GPL-3.0 text or the corresponding source archive.
+Stockfish's upstream README identifies ODbL licensing for data used in training its neural networks. The upstream notices are preserved in the included Stockfish source distribution.
