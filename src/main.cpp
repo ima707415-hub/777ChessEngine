@@ -353,7 +353,7 @@ Move openingBookMove(const Board& position) {
                 if (uci.size() < 4) break;
                 Move wanted{(uci[1]-'1')*8 + uci[0]-'a',
                             (uci[3]-'1')*8 + uci[2]-'a',
-                            uci.size() == 5 ? static_cast<char>(std::toupper(static_cast<unsigned char>(uci[4]))) : 0};
+                            uci.size() == 5 ? static_cast<char>(std::toupper(static_cast<unsigned char>(uci[4]))) : static_cast<char>(0)};
                 auto legal = board.legalMoves();
                 auto found = std::find_if(legal.begin(), legal.end(), [&](const Move& m) {
                     return sameMove(m, wanted);
