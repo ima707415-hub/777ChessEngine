@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <sstream>
@@ -188,7 +189,7 @@ struct Board {
                 int promoRank = whiteToMove ? 7 : 0;
                 int nr = r + step;
                 if (nr >= 0 && nr < 8 && sq[nr*8+f] == '.') {
-                    if (nr == promoRank) for (char q : "QRBN") add(from, nr*8+f, q);
+                    if (nr == promoRank) for (char q : std::string("QRBN")) add(from, nr*8+f, q);
                     else {
                         add(from, nr*8+f);
                         int nnr = r + 2*step;
