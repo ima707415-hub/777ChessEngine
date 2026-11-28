@@ -125,10 +125,10 @@ jobs:
                             if 'option="SyzygyUse50MoveRule' in line)
           if lines[xboard_idx - 1].strip() != "#ifdef SYZYGY_TBS":
               lines.insert(xboard_idx, "#ifdef SYZYGY_TBS")
-          depth_idx = next(i for i, line in enumerate(lines)
+          depth_idx = next(i for i, line in enumerate(lines[xboard_idx:], start=xboard_idx)
                            if 'globals::options.search.syzygy_probe_depth' in line)
           if lines[depth_idx + 1].strip() != "#endif":
-              lines.insert(depth_idx + 2, "#endif")
+              lines.insert(depth_idx + 1, "#endif")
           p.write_text("\n".join(lines) + "\n")
           PY
           cmake --build arasan/build-android --parallel 4
