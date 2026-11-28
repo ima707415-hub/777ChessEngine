@@ -82,8 +82,8 @@ jobs:
           # terminates this isolated GNU Chess process after sending UCI quit.
           sed -i 's/pthread_cancel(/(void)(/g' src/components.cc
           make -j4
-          test -x gnuchess
-          cp gnuchess "$GITHUB_WORKSPACE/battle/src/main/jniLibs/arm64-v8a/libgnuchess.so"
+          test -x src/gnuchess
+          cp src/gnuchess "$GITHUB_WORKSPACE/battle/src/main/jniLibs/arm64-v8a/libgnuchess.so"
           chmod 755 "$GITHUB_WORKSPACE/battle/src/main/jniLibs/arm64-v8a/libgnuchess.so"
 
       - name: Fetch and build Fruit 2.1
