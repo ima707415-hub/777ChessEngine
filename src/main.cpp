@@ -286,41 +286,259 @@ struct Board {
     }
 };
 
-int negamax(Board& board, int depth, int alpha, int beta, int ply) {
-    auto moves=board.legalMoves();
-    if (moves.empty()) return board.inCheck(board.whiteToMove) ? -MATE+ply : 0;
-    if (depth<=0) return board.evaluate();
+// Search core: iterative deepening, transposition table, quiescence,
+// killer moves and history-based ordering. Scores are side-to-move relative.
+constexpr int MAX_PLY = 96;
+constexpr int TT_BITS = 18;
+constexpr int TT_SIZE = 1 << TT_BITS;
+constexpr int MATE_BOUND = MATE - MAX_PLY;
 
-    auto captureValue = [&](const Move& m) {
-        if (board.sq[m.to] == '.') return 0;
-        auto index = std::string("PNBRQ").find(std::toupper(board.sq[m.to]));
-        return index == std::string::npos ? 0 : VALUES[index];
-    };
-    std::stable_sort(moves.begin(),moves.end(),[&](const Move& a,const Move& b) {
-        return captureValue(a) > captureValue(b);
-    });
-    int best=-INF;
-    for (const Move& m:moves) {
-        Board next=board;
-        next.makeMove(m);
-        int score=-negamax(next,depth-1,-beta,-alpha,ply+1);
-        best=std::max(best,score);
-        alpha=std::max(alpha,score);
-        if(alpha>=beta) break;
-    }
-    return best;
+enum Bound : unsigned char { TT_EXACT, TT_LOWER, TT_UPPER };
+struct TTEntry {
+    std::uint64_t key = 0;
+    Move move{};
+    int score = 0;
+    int depth = -1;
+    Bound bound = TT_UPPER;
+};
+std::array<TTEntry, TT_SIZE> transpositionTable{};
+Move killers[MAX_PLY][2]{};
+int historyHeuristic[2][64][64]{};
+
+std::uint64_t mix64(std::uint64_t x) {
+    x += 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
 }
-
-Move searchBestMove(Board& board,int depth) {
-    auto moves=board.legalMoves();
-    if(moves.empty()) return {};
-    Move best=moves.front();
-    int alpha=-INF;
-    for(const Move& m:moves) {
-        Board next=board;
+std::uint64_t positionKey(const Board& b) {
+    std::uint64_t key = b.whiteToMove ? 0x6a09e667f3bcc909ULL : 0xbb67ae8584caa73bULL;
+    for (int sq = 0; sq < 64; ++sq) {
+        if (b.sq[sq] != '.') {
+            const unsigned piece = static_cast<unsigned>(std::string("PNBRQKpnbrqk").find(b.sq[sq]) + 1);
+            key ^= mix64(0x1000ULL + piece * 67ULL + static_cast<unsigned>(sq));
+        }
+    }
+    for (char c : b.castling) key ^= mix64(0x2000ULL + static_cast<unsigned char>(c));
+    if (b.ep >= 0) key ^= mix64(0x3000ULL + static_cast<unsigned>(b.ep % 8));
+    return key;
+}
+bool sameMove(const Move& a, const Move& b) {
+    return a.from == b.from && a.to == b.to && a.promotion == b.promotion && a.from >= 0;
+}
+int scoreToTable(int score, int ply) {
+    if (score > MATE_BOUND) return score + ply;
+    if (score < -MATE_BOUND) return score - ply;
+    return score;
+}
+int scoreFromTable(int score, int ply) {
+    if (score > MATE_BOUND) return score - ply;
+    if (score < -MATE_BOUND) return score + ply;
+    return score;
+}
+int pieceValue(char p) {
+    switch (std::toupper(static_cast<unsigned char>(p))) {
+        case 'P': return 100; case 'N': return 320; case 'B': return 335;
+        case 'R': return 500; case 'Q': return 950; default: return 0;
+    }
+}
+bool isCapture(const Board& b, const Move& m) {
+    return b.sq[m.to] != '.' ||
+        (std::toupper(static_cast<unsigned char>(b.sq[m.from])) == 'P' && m.to == b.ep);
+}
+int moveOrderingScore(const Board& b, const Move& m, const Move& ttMove, int ply) {
+    if (sameMove(m, ttMove)) return 2000000;
+    const char moving = b.sq[m.from];
+    if (isCapture(b, m)) {
+        char victim = b.sq[m.to];
+        if (victim == '.') victim = b.whiteToMove ? 'p' : 'P';
+        return 1000000 + 16 * pieceValue(victim) - pieceValue(moving);
+    }
+    if (m.promotion) return 900000 + pieceValue(m.promotion);
+    if (ply < MAX_PLY && sameMove(m, killers[ply][0])) return 800000;
+    if (ply < MAX_PLY && sameMove(m, killers[ply][1])) return 700000;
+    return historyHeuristic[b.whiteToMove ? 1 : 0][m.from][m.to];
+}
+void orderMoves(const Board& b, std::vector<Move>& moves, const Move& ttMove, int ply) {
+    std::stable_sort(moves.begin(), moves.end(), [&](const Move& a, const Move& c) {
+        return moveOrderingScore(b, a, ttMove, ply) > moveOrderingScore(b, c, ttMove, ply);
+    });
+}
+int evaluatePosition(const Board& b) {
+    int score = 0;
+    int phase = 0;
+    int pawns[2][8]{};
+    int bishops[2]{};
+    int kingSq[2] = {b.kingSquare(true), b.kingSquare(false)};
+    for (int sq = 0; sq < 64; ++sq) {
+        char p = b.sq[sq];
+        if (p == '.') continue;
+        const bool white = Board::isWhite(p);
+        const int side = white ? 1 : 0;
+        const int file = sq % 8, rank = sq / 8;
+        const int relativeRank = white ? rank : 7 - rank;
+        const char type = static_cast<char>(std::toupper(static_cast<unsigned char>(p)));
+        int value = pieceValue(p);
+        int center = 7 - (std::abs(3 - file) + std::abs(3 - rank));
+        if (type == 'P') {
+            ++pawns[side][file];
+            value += relativeRank * relativeRank * 3;
+            if (file >= 2 && file <= 5) value += 5;
+        } else if (type == 'N') {
+            value += center * 9;
+            phase += 1;
+        } else if (type == 'B') {
+            value += center * 5;
+            ++bishops[side];
+            phase += 1;
+        } else if (type == 'R') {
+            if (relativeRank == 6) value += 18;
+            phase += 2;
+        } else if (type == 'Q') {
+            phase += 4;
+        } else if (type == 'K') {
+            // Keep the king sheltered in the opening, centralize it in endings.
+            value += phase < 8 ? -center * 5 : center * 8;
+        }
+        score += white ? value : -value;
+    }
+    for (int side = 0; side < 2; ++side) {
+        const int sign = side ? 1 : -1;
+        if (bishops[side] >= 2) score += sign * 28;
+        for (int file = 0; file < 8; ++file) {
+            if (pawns[side][file] > 1) score -= sign * 14 * (pawns[side][file] - 1);
+            if (pawns[side][file] && (file == 0 || pawns[side][file - 1] == 0) &&
+                (file == 7 || pawns[side][file + 1] == 0)) score -= sign * 12;
+        }
+        for (int sq = 0; sq < 64; ++sq) {
+            char p = b.sq[sq];
+            if (p == '.' || std::toupper(static_cast<unsigned char>(p)) != 'P' ||
+                Board::isWhite(p) != (side == 1)) continue;
+            int file = sq % 8, rank = sq / 8;
+            bool passed = true;
+            for (int other = 0; other < 64; ++other) {
+                char enemy = b.sq[other];
+                if (enemy == '.' || std::toupper(static_cast<unsigned char>(enemy)) != 'P' ||
+                    Board::isWhite(enemy) == (side == 1)) continue;
+                int ef = other % 8, er = other / 8;
+                if (std::abs(ef - file) <= 1 &&
+                    (side == 1 ? er > rank : er < rank)) { passed = false; break; }
+            }
+            if (passed) {
+                int advance = side == 1 ? rank : 7 - rank;
+                score += sign * (12 + advance * advance * 5);
+            }
+        }
+    }
+    return b.whiteToMove ? score : -score;
+}
+int quiescence(Board& board, int alpha, int beta, int ply, std::uint64_t& nodes) {
+    ++nodes;
+    if (ply >= MAX_PLY - 1) return evaluatePosition(board);
+    const bool checked = board.inCheck(board.whiteToMove);
+    int standPat = -INF;
+    if (!checked) {
+        standPat = evaluatePosition(board);
+        if (standPat >= beta) return beta;
+        if (standPat > alpha) alpha = standPat;
+    }
+    auto moves = board.legalMoves();
+    if (moves.empty()) return checked ? -MATE + ply : 0;
+    if (!checked) {
+        moves.erase(std::remove_if(moves.begin(), moves.end(), [&](const Move& m) {
+            return !isCapture(board, m) && !m.promotion;
+        }), moves.end());
+    }
+    orderMoves(board, moves, Move{}, ply);
+    for (const Move& m : moves) {
+        Board next = board;
         next.makeMove(m);
-        int score=-negamax(next,depth-1,-INF,-alpha,1);
-        if(score>alpha) { alpha=score; best=m; }
+        int score = -quiescence(next, -beta, -alpha, ply + 1, nodes);
+        if (score >= beta) return beta;
+        if (score > alpha) alpha = score;
+    }
+    return alpha;
+}
+int negamax(Board& board, int depth, int alpha, int beta, int ply, std::uint64_t& nodes) {
+    ++nodes;
+    if (ply >= MAX_PLY - 1) return evaluatePosition(board);
+    if (board.halfmove >= 100) return 0;
+    if (depth <= 0) return quiescence(board, alpha, beta, ply, nodes);
+
+    const int originalAlpha = alpha;
+    const std::uint64_t key = positionKey(board);
+    TTEntry& entry = transpositionTable[key & (TT_SIZE - 1)];
+    Move ttMove{};
+    if (entry.key == key) {
+        ttMove = entry.move;
+        if (entry.depth >= depth) {
+            int ttScore = scoreFromTable(entry.score, ply);
+            if (entry.bound == TT_EXACT) return ttScore;
+            if (entry.bound == TT_LOWER && ttScore >= beta) return ttScore;
+            if (entry.bound == TT_UPPER && ttScore <= alpha) return ttScore;
+        }
+    }
+
+    auto moves = board.legalMoves();
+    if (moves.empty()) return board.inCheck(board.whiteToMove) ? -MATE + ply : 0;
+    orderMoves(board, moves, ttMove, ply);
+    int bestScore = -INF;
+    Move bestMove = moves.front();
+    for (const Move& m : moves) {
+        Board next = board;
+        next.makeMove(m);
+        int score = -negamax(next, depth - 1, -beta, -alpha, ply + 1, nodes);
+        if (score > bestScore) { bestScore = score; bestMove = m; }
+        if (score > alpha) alpha = score;
+        if (alpha >= beta) {
+            if (!isCapture(board, m) && ply < MAX_PLY) {
+                if (!sameMove(m, killers[ply][0])) {
+                    killers[ply][1] = killers[ply][0];
+                    killers[ply][0] = m;
+                }
+                int& h = historyHeuristic[board.whiteToMove ? 1 : 0][m.from][m.to];
+                h = std::min(100000, h + depth * depth);
+            }
+            break;
+        }
+    }
+    entry.key = key;
+    entry.move = bestMove;
+    entry.score = scoreToTable(bestScore, ply);
+    entry.depth = depth;
+    entry.bound = bestScore <= originalAlpha ? TT_UPPER : (bestScore >= beta ? TT_LOWER : TT_EXACT);
+    return bestScore;
+}
+Move searchBestMove(Board& board, int maxDepth) {
+    auto rootMoves = board.legalMoves();
+    if (rootMoves.empty()) return {};
+    Move best = rootMoves.front();
+    std::uint64_t nodes = 0;
+    for (int ply = 0; ply < MAX_PLY; ++ply) {
+        killers[ply][0] = Move{};
+        killers[ply][1] = Move{};
+    }
+    for (int depth = 1; depth <= std::clamp(maxDepth, 1, 16); ++depth) {
+        const std::uint64_t key = positionKey(board);
+        const TTEntry& cached = transpositionTable[key & (TT_SIZE - 1)];
+        Move ttMove = cached.key == key ? cached.move : Move{};
+        orderMoves(board, rootMoves, ttMove, 0);
+        int alpha = -INF;
+        Move iterationBest = best;
+        for (const Move& m : rootMoves) {
+            Board next = board;
+            next.makeMove(m);
+            int score = -negamax(next, depth - 1, -INF, -alpha, 1, nodes);
+            if (score > alpha) {
+                alpha = score;
+                iterationBest = m;
+            }
+        }
+        best = iterationBest;
+        rootMoves.erase(std::remove_if(rootMoves.begin(), rootMoves.end(), [&](const Move& m) {
+            return sameMove(m, best);
+        }), rootMoves.end());
+        rootMoves.insert(rootMoves.begin(), best);
     }
     return best;
 }
