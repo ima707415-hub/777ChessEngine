@@ -12,7 +12,8 @@
 - Legal move generation, including castling, en passant, and promotions
 - Material and piece-square evaluation
 - Negamax search with alpha-beta pruning
-- Android app: enter moves in UCI coordinate format (for example `e2e4`) and request an engine move
+- Android app with a touch-controlled chessboard, animated piece movement, move/capture sounds, and persistent settings
+- Engine replies are calculated off the UI thread
 - Android NDK shared library (`lib777chess.so`) for `arm64-v8a`, `armeabi-v7a`, and `x86_64`
 
 ## Desktop build
@@ -44,7 +45,6 @@ quit
 
 ## Roadmap
 - [ ] Perft test suite and move-generation validation
-- [ ] Iterative deepening and time controls
-- [ ] Transposition table and Zobrist hashing
-- [ ] Improved move ordering and evaluation
-- [ ] Full chessboard UI and stronger Android gameplay experience
+- [ ] Perft test suite and move-generation validation
+- [ ] Stronger tactical search and benchmarked playing strength
+- [ ] Expanded opening book and endgame evaluation
