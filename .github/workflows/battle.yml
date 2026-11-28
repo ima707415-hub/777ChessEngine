@@ -49,6 +49,7 @@ jobs:
         working-directory: stockfish/src
         run: |
           make net
+          export LDFLAGS="-static -Wno-unused-command-line-argument"
           make -j4 build ARCH=armv8 COMP=ndk
           test -x stockfish
           mkdir -p ../../battle/src/main/jniLibs/arm64-v8a
