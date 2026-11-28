@@ -202,7 +202,7 @@ class MainActivity : Activity() {
         appendLog("\nПАРТИЯ ${gameIndex + 1}/2 — белые: $whiteName; чёрные: $blackName\n")
 
         val engine777 = UciEngine(this, "lib777engine.so", stopRequested)
-        val stockfish = UciEngine(this, opponentFile, stopRequested)
+        val opponentEngine = UciEngine(this, opponentFile, stopRequested)
         try {
           engine777.start()
           opponentEngine.start()
