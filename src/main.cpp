@@ -201,7 +201,7 @@ struct Board {
                     if (nf < 0 || nf > 7 || cr < 0 || cr > 7) continue;
                     int to = cr*8+nf;
                     if ((sq[to] != '.' && isWhite(sq[to]) != whiteToMove) || to == ep) {
-                        if (cr == promoRank) for (char q : "QRBN") add(from, to, q);
+                        if (cr == promoRank) for (char q : std::string("QRBN")) add(from, to, q);
                         else add(from, to);
                     }
                 }
