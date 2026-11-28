@@ -257,9 +257,25 @@ class MainActivity : Activity() {
     private var squares = CharArray(64) { '.' }
     private var whiteToMove = true
     private var selected: Int? = null
+    private var movingPiece: Char = '.'
+    private var movingFrom = -1
+    private var movingTo = -1
+    private var animationProgress = 0f
+    private var moveAnimator: ValueAnimator? = null
+    var animationsEnabled = true
+    var animationDuration = 220L
     var onMoveAttempt: ((Int, Int) -> Unit)? = null
 
-    fun updateFen(fen: String) {
+    fun pieceAt(square: Int): Char = squares.getOrElse(square) { '.' }
+
+    private fun uciSquare(uci: String, offset: Int): Int {
+      if (uci.length < offset + 2) return -1
+      val file = uci[offset] - 'a'
+      val rank = uci[offset + 1] - '1'
+      return if (file in 0..7 && rank in 0..7) rank * 8 + file else -1
+    }
+
+    fun updateFen(fen: String, move: String? = null) {
       val fields = fen.trim().split(Regex("\\s+"))
       if (fields.isEmpty()) return
       val ranks = fields[0].split('/')
@@ -276,9 +292,29 @@ class MainActivity : Activity() {
           }
         }
       }
+      val previous = squares.copyOf()
+      moveAnimator?.cancel()
+      movingPiece = '.'
       squares = next
       whiteToMove = fields.getOrNull(1) != "b"
       selected = null
+      val from = move?.let { uciSquare(it, 0) } ?: -1
+      val to = move?.let { uciSquare(it, 2) } ?: -1
+      if (animationsEnabled && from in 0..63 && to in 0..63 && previous[from] != '.') {
+        movingFrom = from
+        movingTo = to
+        movingPiece = previous[from]
+        squares[to] = '.'
+        animationProgress = 0f
+        moveAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+          duration = animationDuration
+          addUpdateListener { animationProgress = it.animatedValue as Float; invalidate() }
+          addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) { movingPiece = '.'; invalidate() }
+          })
+          start()
+        }
+      }
       invalidate()
     }
 
