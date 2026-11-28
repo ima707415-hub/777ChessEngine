@@ -586,22 +586,20 @@ private class ChessBoardView(context: android.content.Context) : View(context) {
             else -> ""
           }
           piecePaint.textSize = cell * 0.78f
-          piecePaint.color = if (piece.isUpperCase()) Color.rgb(250, 248, 239) else Color.rgb(238, 236, 228)
+          piecePaint.color = if (piece.isUpperCase()) Color.rgb(55, 48, 40) else Color.rgb(238, 236, 228)
           piecePaint.style = Paint.Style.STROKE
           piecePaint.strokeWidth = if (piece.isUpperCase()) 1.8f else 0.8f
           val metrics = piecePaint.fontMetrics
           val baseline = y + cell / 2f - (metrics.ascent + metrics.descent) / 2f
           canvas.drawText(glyph, x + cell / 2f, baseline, piecePaint)
           piecePaint.style = Paint.Style.FILL
-          piecePaint.color = if (piece.isUpperCase()) Color.rgb(55, 48, 40) else Color.rgb(25, 24, 22)
+          piecePaint.color = if (piece.isUpperCase()) Color.rgb(250, 248, 239) else Color.rgb(25, 24, 22)
           canvas.drawText(glyph, x + cell / 2f, baseline, piecePaint)
         }
       }
     }
     canvas.drawRect(left, top, left + size, top + size, borderPaint)
   }
-
-  private fun thirty(): Int = 238
 
   private fun square(text: String): Int = (text[1] - '1') * 8 + (text[0] - 'a')
 }
