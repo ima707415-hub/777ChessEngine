@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -328,6 +329,53 @@ std::uint64_t positionKey(const Board& b) {
 bool sameMove(const Move& a, const Move& b) {
     return a.from == b.from && a.to == b.to && a.promotion == b.promotion && a.from >= 0;
 }
+
+Move openingBookMove(const Board& position) {
+    // A compact, varied starter repertoire: Caro-Kann as Black and Italian
+    // structures as White. The engine leaves the book as soon as the opponent
+    // chooses a move outside these prepared lines.
+    static const std::map<std::uint64_t, std::vector<Move>> book = [] {
+        const std::vector<std::vector<std::string>> lines = {
+            {"e2e4","c7c6","d2d4","d7d5","b1c3","d5e4","c3e4","c8f5"},
+            {"e2e4","c7c6","d2d4","d7d5","e4e5","c8f5","b1c3","e7e6"},
+            {"e2e4","c7c6","d2d4","d7d5","e4d5","c6d5","b1c3","b8c6"},
+            {"e2e4","c7c6","d2d4","d7d5","b1d2","d5e4","d2e4","c8f5"},
+            {"e2e4","e7e5","g1f3","b8c6","f1c4","f8c5","d2d3","g8f6"},
+            {"e2e4","e7e5","g1f3","b8c6","f1c4","g8f6","d2d3","f8c5"},
+            {"e2e4","e7e5","g1f3","b8c6","f1c4","f8c5","c2c3","g8f6","d2d3"},
+            {"e2e4","e7e5","g1f3","b8c6","f1c4","f8c5","b2b4","c5b4","c2c3"}
+        };
+        std::map<std::uint64_t, std::vector<Move>> result;
+        for (const auto& line : lines) {
+            Board board;
+            for (std::size_t ply = 0; ply < line.size(); ++ply) {
+                const std::string& uci = line[ply];
+                if (uci.size() < 4) break;
+                Move wanted{(uci[1]-'1')*8 + uci[0]-'a',
+                            (uci[3]-'1')*8 + uci[2]-'a',
+                            uci.size() == 5 ? static_cast<char>(std::toupper(static_cast<unsigned char>(uci[4]))) : 0};
+                auto legal = board.legalMoves();
+                auto found = std::find_if(legal.begin(), legal.end(), [&](const Move& m) {
+                    return sameMove(m, wanted);
+                });
+                if (found == legal.end()) break;
+                // Keep the Caro-Kann as the engine's preferred Black response
+                // to 1.e4; still retain Italian continuations after ...e5.
+                if (!(ply == 1 && uci == "e7e5")) {
+                    auto& choices = result[positionKey(board)];
+                    if (std::none_of(choices.begin(), choices.end(), [&](const Move& m) {
+                        return sameMove(m, *found);
+                    })) choices.push_back(*found);
+                }
+                board.makeMove(*found);
+            }
+        }
+        return result;
+    }();
+    const auto found = book.find(positionKey(position));
+    if (found == book.end() || found->second.empty()) return {};
+    return found->second[positionKey(position) % found->second.size()];
+}
 int scoreToTable(int score, int ply) {
     if (score > MATE_BOUND) return score + ply;
     if (score < -MATE_BOUND) return score - ply;
@@ -519,6 +567,10 @@ int negamax(Board& board, int depth, int alpha, int beta, int ply, std::uint64_t
 Move searchBestMove(Board& board, int maxDepth) {
     auto rootMoves = board.legalMoves();
     if (rootMoves.empty()) return {};
+    Move bookMove = openingBookMove(board);
+    if (bookMove.from >= 0 && std::any_of(rootMoves.begin(), rootMoves.end(), [&](const Move& m) {
+        return sameMove(m, bookMove);
+    })) return bookMove;
     Move best = rootMoves.front();
     std::uint64_t nodes = 0;
     for (int ply = 0; ply < MAX_PLY; ++ply) {
