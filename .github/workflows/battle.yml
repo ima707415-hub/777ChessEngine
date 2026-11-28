@@ -112,29 +112,21 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p = Path("arasan/src/protocol.cpp")
-          s = p.read_text()
-          s = s.replace(
-              '    if (name == "SyzygyUse50MoveRule") {',
-              '#ifdef SYZYGY_TBS\\n    if (name == "SyzygyUse50MoveRule") {',
-              1
-          )
-          s = s.replace(
-              '    else if (name == "OwnBook") {',
-              '#endif\\n    else if (name == "OwnBook") {',
-              1
-          )
-          before = '''        std::cout << " option=\\\"SyzygyUse50MoveRule -check " << globals::options.search.syzygy_50_move_rule << "\\\"";
-                  std::cout << " option=\\\"SyzygyProbeDepth -spin " <<
-                      globals::options.search.syzygy_probe_depth << " 0 64" << "\\\"";'''
-          after = '''#ifdef SYZYGY_TBS
-                  std::cout << " option=\\\"SyzygyUse50MoveRule -check " << globals::options.search.syzygy_50_move_rule << "\\\"";
-                  std::cout << " option=\\\"SyzygyProbeDepth -spin " <<
-                      globals::options.search.syzygy_probe_depth << " 0 64" << "\\\"";
-          #endif'''
-          if before not in s:
-              raise SystemExit("Could not locate Arasan Syzygy protocol option block")
-          s = s.replace(before, after, 1)
-          p.write_text(s)
+          lines = p.read_text().splitlines()
+          if "#ifdef SYZYGY_TBS" not in lines:
+              set_idx = next(i for i, line in enumerate(lines)
+                             if 'if (name == "SyzygyUse50MoveRule")' in line)
+              lines.insert(set_idx, "#ifdef SYZYGY_TBS")
+              book_idx = next(i for i, line in enumerate(lines)
+                              if 'else if (name == "OwnBook")' in line)
+              lines.insert(book_idx, "#endif")
+              xboard_idx = next(i for i, line in enumerate(lines)
+                                if 'option="SyzygyUse50MoveRule' in line)
+              depth_idx = next(i for i, line in enumerate(lines)
+                               if 'globals::options.search.syzygy_probe_depth' in line)
+              lines.insert(xboard_idx, "#ifdef SYZYGY_TBS")
+              lines.insert(depth_idx + 2, "#endif")
+          p.write_text("\\n".join(lines) + "\\n")
           PY
           cmake --build arasan/build-android --parallel 4
           ARASAN_BIN="$(find arasan/build-android -type f -name 'arasanx*' -perm -111 | head -n 1)"
