@@ -127,6 +127,7 @@ class MainActivity : Activity() {
 
   private fun playHumanMove(from: Int, to: Int) {
     val fen = nativeGetFen()
+    val captured = boardView.pieceAt(to) != '.'
     val placement = fen.substringBefore(' ')
     val ranks = placement.split('/')
     val fromRank = from / 8
@@ -156,23 +157,31 @@ class MainActivity : Activity() {
       return
     }
 
-    refreshPosition()
+    boardView.updateFen(nativeGetFen(), move)
+    playSound(captured)
     status.text = "Ваш ход: ${move.uppercase()}. Движок думает…"
     boardView.isEnabled = false
 
-    try {
-      val reply = nativeBestMove(4)
-      refreshPosition()
-      status.text = if (reply == "0000") {
-        "Партия завершена. Нет доступных ходов."
-      } else {
-        "Движок ответил: ${reply.uppercase()}. Ваш ход."
+    Thread {
+      var reply = "0000"
+      var failure: String? = null
+      try { reply = nativeBestMove(4) } catch (error: RuntimeException) { failure = error.message ?: "ошибка" }
+      runOnUiThread {
+        if (failure != null) {
+          status.text = "Ваш ход принят, но движок не смог ответить: $failure"
+        } else if (reply == "0000") {
+          refreshPosition()
+          status.text = "Партия завершена. Нет доступных ходов."
+        } else {
+          val target = (reply[3] - '1') * 8 + (reply[2] - 'a')
+          val engineCapture = boardView.pieceAt(target) != '.'
+          boardView.updateFen(nativeGetFen(), reply)
+          playSound(engineCapture)
+          status.text = "Движок ответил: ${reply.uppercase()}. Ваш ход."
+        }
+        boardView.isEnabled = true
       }
-    } catch (error: RuntimeException) {
-      status.text = "Ваш ход принят, но движок не смог ответить: ${error.message}"
-    } finally {
-      boardView.isEnabled = true
-    }
+    }.start()
   }
 
   private fun playSound(capture: Boolean) {
