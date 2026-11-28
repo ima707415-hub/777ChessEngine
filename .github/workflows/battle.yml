@@ -113,20 +113,23 @@ jobs:
           from pathlib import Path
           p = Path("arasan/src/protocol.cpp")
           lines = p.read_text().splitlines()
-          if "#ifdef SYZYGY_TBS" not in lines:
-              set_idx = next(i for i, line in enumerate(lines)
-                             if 'if (name == "SyzygyUse50MoveRule")' in line)
+          set_idx = next(i for i, line in enumerate(lines)
+                         if 'if (name == "SyzygyUse50MoveRule")' in line)
+          if lines[set_idx - 1].strip() != "#ifdef SYZYGY_TBS":
               lines.insert(set_idx, "#ifdef SYZYGY_TBS")
-              book_idx = next(i for i, line in enumerate(lines)
-                              if 'else if (name == "OwnBook")' in line)
+          book_idx = next(i for i, line in enumerate(lines)
+                          if 'else if (name == "OwnBook")' in line)
+          if lines[book_idx - 1].strip() != "#endif":
               lines.insert(book_idx, "#endif")
-              xboard_idx = next(i for i, line in enumerate(lines)
-                                if 'option="SyzygyUse50MoveRule' in line)
-              depth_idx = next(i for i, line in enumerate(lines)
-                               if 'globals::options.search.syzygy_probe_depth' in line)
+          xboard_idx = next(i for i, line in enumerate(lines)
+                            if 'option="SyzygyUse50MoveRule' in line)
+          if lines[xboard_idx - 1].strip() != "#ifdef SYZYGY_TBS":
               lines.insert(xboard_idx, "#ifdef SYZYGY_TBS")
+          depth_idx = next(i for i, line in enumerate(lines)
+                           if 'globals::options.search.syzygy_probe_depth' in line)
+          if lines[depth_idx + 1].strip() != "#endif":
               lines.insert(depth_idx + 2, "#endif")
-          p.write_text("\\n".join(lines) + "\\n")
+          p.write_text("\n".join(lines) + "\n")
           PY
           cmake --build arasan/build-android --parallel 4
           ARASAN_BIN="$(find arasan/build-android -type f -name 'arasanx*' -perm -111 | head -n 1)"
