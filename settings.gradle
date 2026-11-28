@@ -4,4 +4,4 @@ dependencyResolutionManagement {
   repositories { google(); mavenCentral() }
 }
 rootProject.name = "777ChessEngine"
-include(":app")
+include(":app", ":diagnostic")
