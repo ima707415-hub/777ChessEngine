@@ -55,7 +55,7 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build Android APK
-        run: gradle --no-daemon :app:assembleEngineDebug :app:assembleDiagnosticDebug
+        run: gradle --no-daemon :app:assembleEngineDebug :diagnostic:assembleDebug
       - name: Verify native libraries are packaged in APK
         run: |
           APK=app/build/outputs/apk/engine/debug/app-engine-debug.apk
@@ -76,6 +76,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: 777ChessEngine-android-diagnostic
-          path: app/build/outputs/apk/diagnostic/debug/app-diagnostic-debug.apk
+          path: diagnostic/build/outputs/apk/debug/diagnostic-debug.apk
           if-no-files-found: error
           retention-days: 14
