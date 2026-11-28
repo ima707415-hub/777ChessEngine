@@ -291,10 +291,13 @@ int negamax(Board& board, int depth, int alpha, int beta, int ply) {
     if (moves.empty()) return board.inCheck(board.whiteToMove) ? -MATE+ply : 0;
     if (depth<=0) return board.evaluate();
 
+    auto captureValue = [&](const Move& m) {
+        if (board.sq[m.to] == '.') return 0;
+        auto index = std::string("PNBRQ").find(std::toupper(board.sq[m.to]));
+        return index == std::string::npos ? 0 : VALUES[index];
+    };
     std::stable_sort(moves.begin(),moves.end(),[&](const Move& a,const Move& b) {
-        int va=board.sq[a.to]=='.'?0:VALUES[std::max(0, std::string("PNBRQK").find(std::toupper(board.sq[a.to])))];
-        int vb=board.sq[b.to]=='.'?0:VALUES[std::max(0, std::string("PNBRQK").find(std::toupper(board.sq[b.to])))];
-        return va>vb;
+        return captureValue(a) > captureValue(b);
     });
     int best=-INF;
     for (const Move& m:moves) {
