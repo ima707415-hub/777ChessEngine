@@ -44,11 +44,19 @@ class MainActivity : Activity() {
   private var winsOpponent = 0
   private var draws = 0
 
+  private fun engineStatId(name: String = selectedOpponent): String =
+    (opponentFiles[name] ?: "libstockfish.so").removePrefix("lib").removeSuffix(".so")
+
+  private fun loadScore() {
+    val id = engineStatId()
+    wins777 = prefs.getInt("wins_777_$id", 0)
+    winsOpponent = prefs.getInt("wins_opponent_$id", 0)
+    draws = prefs.getInt("draws_$id", 0)
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    wins777 = prefs.getInt("wins_777", 0)
-    winsOpponent = prefs.getInt("wins_stockfish", 0)
-    draws = prefs.getInt("draws", 0)
+    loadScore()
     buildUi()
     showScore()
   }
@@ -85,7 +93,11 @@ class MainActivity : Activity() {
     opponentSpinner = Spinner(this)
     opponentSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, opponentNames)
     opponentSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-      override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { selectedOpponent = opponentNames[position]; showScore() }
+      override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+        selectedOpponent = opponentNames[position]
+        loadScore()
+        showScore()
+      }
       override fun onNothingSelected(parent: AdapterView<*>?) {}
     }
     root.addView(opponentSpinner)
@@ -176,6 +188,7 @@ class MainActivity : Activity() {
     var seriesOpponent = 0
     val opponentName = selectedOpponent
     val opponentFile = opponentFiles[opponentName] ?: "libstockfish.so"
+    val statId = engineStatId(opponentName)
     var seriesDraws = 0
     var completed = 0
     var errorMessage: String? = null
@@ -192,9 +205,9 @@ class MainActivity : Activity() {
         val stockfish = UciEngine(this, opponentFile, stopRequested)
         try {
           engine777.start()
-          stockfish.start()
+          opponentEngine.start()
           engine777.newGame()
-          stockfish.newGame()
+          opponentEngine.newGame()
 
           val moves = mutableListOf<String>()
           val position = ChessPosition()
@@ -206,7 +219,7 @@ class MainActivity : Activity() {
             if (stopRequested.get()) break
             val whiteToMove = position.whiteToMove
             val is777Turn = if (whiteToMove) whiteIs777 else !whiteIs777
-            val active = if (is777Turn) engine777 else stockfish
+            val active = if (is777Turn) engine777 else opponentEngine
             val move = active.bestMove(moves, 5)
 
             if (move == "0000" || move == "(none)" || move.length < 4) {
@@ -243,15 +256,15 @@ class MainActivity : Activity() {
             else -> { seriesDraws++; draws++ }
           }
           prefs.edit()
-            .putInt("wins_777", wins777)
-            .putInt("wins_stockfish", winsOpponent)
-            .putInt("draws", draws)
+            .putInt("wins_777_$statId", wins777)
+            .putInt("wins_opponent_$statId", winsOpponent)
+            .putInt("draws_$statId", draws)
             .apply()
           appendLog("\n$resultText\n")
           appendLog("Итог партии: 777ChessEngine ${if (result777 > 0) "1" else if (result777 < 0) "0" else "½"} : ${if (result777 < 0) "1" else if (result777 > 0) "0" else "½"} $opponentName\n")
         } finally {
           engine777.close()
-          stockfish.close()
+          opponentEngine.close()
         }
       }
     } catch (error: Exception) {
@@ -326,10 +339,20 @@ private class UciEngine(
 
   fun start() {
     checkRunning()
+    if (binaryName == "libarasan.so") {
+      val network = File(activity.filesDir, "arasanv11-20261117.nnue")
+      if (!network.exists() || network.length() < 1_000_000L) {
+        activity.assets.open("third_party/arasan.nnue").use { input ->
+          network.outputStream().use { output -> input.copyTo(output) }
+        }
+      }
+    }
     val executable = File(activity.applicationInfo.nativeLibraryDir, binaryName)
     if (!executable.exists()) throw IllegalStateException("Не найден файл движка: $binaryName")
     if (!executable.canExecute()) throw IllegalStateException("Android не разрешил запуск $binaryName")
-    process = ProcessBuilder(executable.absolutePath)
+    val command = mutableListOf(executable.absolutePath)
+    if (binaryName == "libgnuchess.so") command.add("--uci")
+    process = ProcessBuilder(command)
       .directory(activity.filesDir)
       .redirectErrorStream(true)
       .start()
@@ -350,6 +373,9 @@ private class UciEngine(
     }
     send("uci")
     awaitLine("uciok", 30)
+    if (binaryName == "libarasan.so") {
+      send("setoption name NNUE File value " + File(activity.filesDir, "arasanv11-20261117.nnue").absolutePath)
+    }
     send("isready")
     awaitLine("readyok", 30)
   }
