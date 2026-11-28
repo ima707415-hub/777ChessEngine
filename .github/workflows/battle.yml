@@ -113,22 +113,24 @@ jobs:
           from pathlib import Path
           p = Path("arasan/src/protocol.cpp")
           lines = p.read_text().splitlines()
-          set_idx = next(i for i, line in enumerate(lines)
-                         if 'if (name == "SyzygyUse50MoveRule")' in line)
-          if lines[set_idx - 1].strip() != "#ifdef SYZYGY_TBS":
-              lines.insert(set_idx, "#ifdef SYZYGY_TBS")
-          book_idx = next(i for i, line in enumerate(lines)
-                          if 'else if (name == "OwnBook")' in line)
-          if lines[book_idx - 1].strip() != "#endif":
-              lines.insert(book_idx, "#endif")
+          targets = [
+              'Options::setOption<bool>(value,globals::options.search.syzygy_50_move_rule);',
+              'Options::setOption<int>(value,globals::options.search.syzygy_probe_depth);',
+              'globals::options.search.syzygy_probe_depth << " 0 64"',
+          ]
+          for target in targets:
+              idx = next(i for i, line in enumerate(lines) if target in line)
+              if lines[idx - 1].strip() != "#ifdef SYZYGY_TBS":
+                  lines.insert(idx, "#ifdef SYZYGY_TBS")
+                  idx += 1
+              if lines[idx + 1].strip() != "#endif":
+                  lines.insert(idx + 1, "#endif")
           xboard_idx = next(i for i, line in enumerate(lines)
                             if 'option="SyzygyUse50MoveRule' in line)
+          # The preceding loop guards the value expression; also guard the
+          # first output statement so both lines disappear without Syzygy.
           if lines[xboard_idx - 1].strip() != "#ifdef SYZYGY_TBS":
               lines.insert(xboard_idx, "#ifdef SYZYGY_TBS")
-          depth_idx = next(i for i, line in enumerate(lines[xboard_idx:], start=xboard_idx)
-                           if 'globals::options.search.syzygy_probe_depth' in line)
-          if lines[depth_idx + 1].strip() != "#endif":
-              lines.insert(depth_idx + 1, "#endif")
           p.write_text("\n".join(lines) + "\n")
           PY
           cmake --build arasan/build-android --parallel 4
