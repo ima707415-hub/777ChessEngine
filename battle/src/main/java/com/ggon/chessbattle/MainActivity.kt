@@ -5,6 +5,9 @@ import android.app.AlertDialog
 import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.view.View
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -23,6 +26,7 @@ class MainActivity : Activity() {
   private lateinit var status: TextView
   private lateinit var scoreView: TextView
   private lateinit var logView: TextView
+  private lateinit var boardView: ChessBoardView
   private lateinit var startButton: Button
   private lateinit var stopButton: Button
   private val stopRequested = AtomicBoolean(false)
@@ -69,6 +73,10 @@ class MainActivity : Activity() {
       setBackgroundColor(Color.rgb(232, 225, 211))
     }
     root.addView(scoreView)
+
+    boardView = ChessBoardView(this)
+    boardView.setPosition(ChessPosition().snapshot(), null)
+    root.addView(boardView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(340)))
 
     status = TextView(this).apply {
       text = "Готов к матчу. Будут сыграны две партии — по одной каждым цветом."
@@ -170,6 +178,7 @@ class MainActivity : Activity() {
 
           val moves = mutableListOf<String>()
           val position = ChessPosition()
+          updateBoard(position.snapshot(), null)
           var resultText = "Партия остановлена"
           var result777 = 0
 
@@ -193,6 +202,7 @@ class MainActivity : Activity() {
 
             position.applyMove(move)
             moves.add(move)
+            updateBoard(position.snapshot(), move)
             if (position.halfmoveClock >= 100 || position.repetitionCount() >= 3) {
               resultText = if (position.halfmoveClock >= 100) "Правило 50 ходов — ничья" else "Троекратное повторение — ничья"
               break
@@ -248,6 +258,10 @@ class MainActivity : Activity() {
 
   private fun updateStatus(message: String) {
     runOnUiThread { status.text = message }
+  }
+
+  private fun updateBoard(position: CharArray, lastMove: String?) {
+    runOnUiThread { boardView.setPosition(position, lastMove) }
   }
 
   private fun showScore() {
@@ -451,6 +465,8 @@ private class ChessPosition {
     recordPosition()
   }
 
+  fun snapshot(): CharArray = board.copyOf()
+
   fun repetitionCount(): Int = repetitions[positionKey()] ?: 0
 
   fun isInCheck(white: Boolean): Boolean {
@@ -513,4 +529,79 @@ private class ChessPosition {
 
   private fun square(text: String): Int =
     (text[1] - '1') * 8 + (text[0] - 'a')
+}
+
+
+private class ChessBoardView(context: android.content.Context) : View(context) {
+  private val squarePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val piecePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    textAlign = Paint.Align.CENTER
+    typeface = Typeface.create("serif", Typeface.NORMAL)
+  }
+  private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.rgb(65, 53, 42)
+    style = Paint.Style.STROKE
+    strokeWidth = 3f
+  }
+  private var position = CharArray(64) { '.' }
+  private var lastFrom = -1
+  private var lastTo = -1
+
+  fun setPosition(board: CharArray, move: String?) {
+    position = board.copyOf()
+    lastFrom = if (move != null && move.length >= 4) square(move.substring(0, 2)) else -1
+    lastTo = if (move != null && move.length >= 4) square(move.substring(2, 4)) else -1
+    contentDescription = "Шахматная доска. Последний ход: ${move ?: "нет"}"
+    invalidate()
+  }
+
+  override fun onDraw(canvas: Canvas) {
+    super.onDraw(canvas)
+    val size = minOf(width.toFloat(), height.toFloat())
+    val left = (width - size) / 2f
+    val top = (height - size) / 2f
+    val cell = size / 8f
+    val light = Color.rgb(238, 216, 181)
+    val dark = Color.rgb(151, 105, 72)
+    val highlight = Color.rgb(235, 205, 85)
+
+    for (row in 0..7) {
+      for (col in 0..7) {
+        val index = (7 - row) * 8 + col
+        val x = left + col * cell
+        val y = top + row * cell
+        squarePaint.color = if ((row + col) % 2 == 0) light else dark
+        canvas.drawRect(x, y, x + cell, y + cell, squarePaint)
+
+        if (index == lastFrom || index == lastTo) {
+          squarePaint.color = Color.argb(105, Color.red(highlight), Color.green(highlight), Color.blue(highlight))
+          canvas.drawRect(x, y, x + cell, y + cell, squarePaint)
+        }
+
+        val piece = position[index]
+        if (piece != '.') {
+          val glyph = when (piece) {
+            'K' -> "♔"; 'Q' -> "♕"; 'R' -> "♖"; 'B' -> "♗"; 'N' -> "♘"; 'P' -> "♙"
+            'k' -> "♚"; 'q' -> "♛"; 'r' -> "♜"; 'b' -> "♝"; 'n' -> "♞"; 'p' -> "♟"
+            else -> ""
+          }
+          piecePaint.textSize = cell * 0.78f
+          piecePaint.color = if (piece.isUpperCase()) Color.rgb(250, 248, 239) else Color.rgb(238, 236, 228)
+          piecePaint.style = Paint.Style.STROKE
+          piecePaint.strokeWidth = if (piece.isUpperCase()) 1.8f else 0.8f
+          val metrics = piecePaint.fontMetrics
+          val baseline = y + cell / 2f - (metrics.ascent + metrics.descent) / 2f
+          canvas.drawText(glyph, x + cell / 2f, baseline, piecePaint)
+          piecePaint.style = Paint.Style.FILL
+          piecePaint.color = if (piece.isUpperCase()) Color.rgb(55, 48, 40) else Color.rgb(25, 24, 22)
+          canvas.drawText(glyph, x + cell / 2f, baseline, piecePaint)
+        }
+      }
+    }
+    canvas.drawRect(left, top, left + size, top + size, borderPaint)
+  }
+
+  private fun thirty(): Int = 238
+
+  private fun square(text: String): Int = (text[1] - '1') * 8 + (text[0] - 'a')
 }
