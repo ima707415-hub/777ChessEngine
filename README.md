@@ -14,6 +14,7 @@
 - Negamax search with alpha-beta pruning
 - Android app with a touch-controlled chessboard, animated piece movement, move/capture sounds, and persistent settings
 - Engine replies are calculated off the UI thread
+- Sound, animation toggle, and animation duration preferences are saved on the device
 - Android NDK shared library (`lib777chess.so`) for `arm64-v8a`, `armeabi-v7a`, and `x86_64`
 
 ## Desktop build
