@@ -116,7 +116,6 @@ jobs:
           targets = [
               'Options::setOption<bool>(value,globals::options.search.syzygy_50_move_rule);',
               'Options::setOption<int>(value,globals::options.search.syzygy_probe_depth);',
-              'globals::options.search.syzygy_probe_depth << " 0 64"',
           ]
           for target in targets:
               idx = next(i for i, line in enumerate(lines) if target in line)
@@ -131,6 +130,11 @@ jobs:
           # first output statement so both lines disappear without Syzygy.
           if lines[xboard_idx - 1].strip() != "#ifdef SYZYGY_TBS":
               lines.insert(xboard_idx, "#ifdef SYZYGY_TBS")
+              xboard_idx += 1
+          depth_idx = next(i for i, line in enumerate(lines[xboard_idx:], start=xboard_idx)
+                           if 'globals::options.search.syzygy_probe_depth << " 0 64"' in line)
+          if lines[depth_idx + 1].strip() != "#endif":
+              lines.insert(depth_idx + 1, "#endif")
           p.write_text("\n".join(lines) + "\n")
           PY
           cmake --build arasan/build-android --parallel 4
